@@ -184,30 +184,48 @@ class RomanticSoundtrackEngine {
     dryBus.gain.value = 0.78
     dryBus.connect(sceneGain)
 
-    // Lush 2.6s hall reverb for spatial warmth
+    // Lightweight warm dual-tap stereo shimmer delay/reverb (zero heavy FFT convolution)
     const wetBus = ctx.createGain()
-    wetBus.gain.value = 0.42
-    const convolver = ctx.createConvolver()
-    const rate = ctx.sampleRate
-    const irLen = Math.floor(rate * 2.6)
-    const irBuf = ctx.createBuffer(2, irLen, rate)
-    for (let ch = 0; ch < 2; ch++) {
-      const chData = irBuf.getChannelData(ch)
-      for (let i = 0; i < irLen; i++) {
-        const decay = Math.pow(1 - i / irLen, 2.8)
-        chData[i] = (Math.random() * 2 - 1) * decay * 0.4
-      }
-    }
-    convolver.buffer = irBuf
+    wetBus.gain.value = 0.36
 
-    const wetFilter = ctx.createBiquadFilter()
-    wetFilter.type = 'lowpass'
-    wetFilter.frequency.value = 3600
-    wetBus.connect(convolver)
-    convolver.connect(wetFilter)
-    wetFilter.connect(sceneGain)
+    const delayL = ctx.createDelay(1.0)
+    const delayR = ctx.createDelay(1.0)
+    delayL.delayTime.value = 0.28
+    delayR.delayTime.value = 0.41
+
+    const fbL = ctx.createGain()
+    const fbR = ctx.createGain()
+    fbL.gain.value = 0.34
+    fbR.gain.value = 0.32
+
+    const dampFilter = ctx.createBiquadFilter()
+    dampFilter.type = 'lowpass'
+    dampFilter.frequency.value = 2600
+
+    wetBus.connect(dampFilter)
+    dampFilter.connect(delayL)
+    dampFilter.connect(delayR)
+    delayL.connect(fbL)
+    fbL.connect(delayR)
+    delayR.connect(fbR)
+    fbR.connect(delayL)
+
+    if (ctx.createStereoPanner) {
+      const panL = ctx.createStereoPanner()
+      const panR = ctx.createStereoPanner()
+      panL.pan.value = -0.55
+      panR.pan.value = 0.55
+      delayL.connect(panL)
+      delayR.connect(panR)
+      panL.connect(sceneGain)
+      panR.connect(sceneGain)
+    } else {
+      delayL.connect(sceneGain)
+      delayR.connect(sceneGain)
+    }
 
     // Pre-generate white noise buffer for lo-fi shaker & crisp finger-snap percussion
+    const rate = ctx.sampleRate
     const noiseLen = Math.floor(rate * 0.25)
     const noiseBuf = ctx.createBuffer(1, noiseLen, rate)
     const noiseData = noiseBuf.getChannelData(0)
