@@ -91,22 +91,20 @@ class RomanticSoundtrackEngine {
     const ctx = new AudioCtx()
     const masterGain = ctx.createGain()
     masterGain.gain.setValueAtTime(0.0001, ctx.currentTime)
-    masterGain.connect(ctx.destination)
 
     const dryBus = ctx.createGain()
     dryBus.gain.value = 0.72
     dryBus.connect(masterGain)
 
-    // Shared SFX bus respects mute toggle even before or independently of music playback
+    // Shared SFX bus respects mute toggle independently before shared reverb & output
     const sfxGain = ctx.createGain()
     sfxGain.gain.setValueAtTime(this.isMuted ? 0.0001 : 1.0, ctx.currentTime)
-    sfxGain.connect(ctx.destination)
 
     const sfxDryBus = ctx.createGain()
     sfxDryBus.gain.value = 0.92
     sfxDryBus.connect(sfxGain)
 
-    // Soft studio hall impulse response reverb (2.8s warm stereo tail)
+    // Single shared hall impulse response reverb (2.8s warm stereo tail)
     const wetBus = ctx.createGain()
     wetBus.gain.value = 0.44
     const sfxWetBus = ctx.createGain()
@@ -125,27 +123,33 @@ class RomanticSoundtrackEngine {
     }
     convolver.buffer = irBuf
 
-    const musicWetFilter = ctx.createBiquadFilter()
-    musicWetFilter.type = 'lowpass'
-    musicWetFilter.frequency.value = 3400
-    wetBus.connect(convolver)
-    convolver.connect(musicWetFilter)
-    musicWetFilter.connect(masterGain)
+    const wetFilter = ctx.createBiquadFilter()
+    wetFilter.type = 'lowpass'
+    wetFilter.frequency.value = 3600
 
-    const sfxConvolver = ctx.createConvolver()
-    sfxConvolver.buffer = irBuf
-    const sfxWetFilter = ctx.createBiquadFilter()
-    sfxWetFilter.type = 'lowpass'
-    sfxWetFilter.frequency.value = 4200
-    sfxWetBus.connect(sfxConvolver)
-    sfxConvolver.connect(sfxWetFilter)
-    sfxWetFilter.connect(sfxGain)
+    // Route dry signals to output and gated wet signals into the single shared hall convolver
+    const musicWetGate = ctx.createGain()
+    musicWetGate.gain.setValueAtTime(0.0001, ctx.currentTime)
+    wetBus.connect(musicWetGate)
+    musicWetGate.connect(convolver)
+
+    const sfxWetGate = ctx.createGain()
+    sfxWetGate.gain.setValueAtTime(this.isMuted ? 0.0001 : 1.0, ctx.currentTime)
+    sfxWetBus.connect(sfxWetGate)
+    sfxWetGate.connect(convolver)
+
+    masterGain.connect(ctx.destination)
+    sfxGain.connect(ctx.destination)
+    convolver.connect(wetFilter)
+    wetFilter.connect(ctx.destination)
 
     this.ctx = ctx
     this.masterGain = masterGain
+    this.musicWetGate = musicWetGate
     this.dryBus = dryBus
     this.wetBus = wetBus
     this.sfxGain = sfxGain
+    this.sfxWetGate = sfxWetGate
     this.sfxDryBus = sfxDryBus
     this.sfxWetBus = sfxWetBus
     return true
@@ -310,9 +314,18 @@ class RomanticSoundtrackEngine {
       this.masterGain.gain.cancelScheduledValues(now)
       this.masterGain.gain.setValueAtTime(Math.max(0.0001, this.masterGain.gain.value), now)
       this.masterGain.gain.linearRampToValueAtTime(0.88, now + 0.85)
+      if (this.musicWetGate) {
+        this.musicWetGate.gain.cancelScheduledValues(now)
+        this.musicWetGate.gain.setValueAtTime(Math.max(0.0001, this.musicWetGate.gain.value), now)
+        this.musicWetGate.gain.linearRampToValueAtTime(0.88, now + 0.85)
+      }
       if (this.sfxGain) {
         this.sfxGain.gain.cancelScheduledValues(now)
         this.sfxGain.gain.setValueAtTime(1.0, now)
+      }
+      if (this.sfxWetGate) {
+        this.sfxWetGate.gain.cancelScheduledValues(now)
+        this.sfxWetGate.gain.setValueAtTime(1.0, now)
       }
 
       this.nextStepTime = now + 0.06
@@ -340,10 +353,20 @@ class RomanticSoundtrackEngine {
     this.masterGain.gain.cancelScheduledValues(now)
     this.masterGain.gain.setValueAtTime(Math.max(0.0001, this.masterGain.gain.value), now)
     this.masterGain.gain.linearRampToValueAtTime(this.isMuted ? 0.0001 : 0.88, now + 0.35)
+    if (this.musicWetGate) {
+      this.musicWetGate.gain.cancelScheduledValues(now)
+      this.musicWetGate.gain.setValueAtTime(Math.max(0.0001, this.musicWetGate.gain.value), now)
+      this.musicWetGate.gain.linearRampToValueAtTime(this.isMuted ? 0.0001 : 0.88, now + 0.35)
+    }
     if (this.sfxGain) {
       this.sfxGain.gain.cancelScheduledValues(now)
       this.sfxGain.gain.setValueAtTime(Math.max(0.0001, this.sfxGain.gain.value), now)
       this.sfxGain.gain.linearRampToValueAtTime(this.isMuted ? 0.0001 : 1.0, now + 0.15)
+    }
+    if (this.sfxWetGate) {
+      this.sfxWetGate.gain.cancelScheduledValues(now)
+      this.sfxWetGate.gain.setValueAtTime(Math.max(0.0001, this.sfxWetGate.gain.value), now)
+      this.sfxWetGate.gain.linearRampToValueAtTime(this.isMuted ? 0.0001 : 1.0, now + 0.15)
     }
     this.emit()
   }
