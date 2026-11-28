@@ -186,8 +186,17 @@ button {
   left: 50%;
   right: auto;
   top: 50%;
-  transform: translate(-50%, -50%) scale(1.04);
-  opacity: 0.85;
+  width: min(86vw, 960px);
+  height: min(86vw, 960px);
+  background: radial-gradient(
+    circle,
+    rgba(255, 114, 198, 0.24) 0%,
+    rgba(176, 94, 244, 0.16) 34%,
+    rgba(255, 194, 116, 0.09) 58%,
+    rgba(8, 7, 21, 0) 80%
+  );
+  transform: translate(-50%, -50%) scale(1.06);
+  opacity: 0.94;
 }
 
 .cosmos-heart-aura--wished {

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
+import { getConstellationLayout } from '../utils/sceneLayout.js'
 import { getChapterTimelineState } from '../utils/memoriesTimeline.js'
+import { AsteroidBeltAndMoons, CosmicComets } from './CosmicBackgroundObjects.jsx'
 
 /**
  * Deterministic PRNG so all star/dust placements and optical properties
@@ -199,7 +201,7 @@ const STAR_FRAGMENT_SHADER = `
 
 /**
  * Generates an irregular multiscale noise nebula texture via CPU 2D fractal harmonics
- * as a true cloudy backing layer if shader fidelity is constrained.
+ * with a tilted Milky Way dust-lane sweep as a deep volumetric backing layer.
  */
 function createFallbackNebulaTexture() {
   if (typeof document === 'undefined') return null
@@ -234,10 +236,14 @@ function createFallbackNebulaTexture() {
     let amp = 0.5
     let px = x
     let py = y
+    const cosR = 0.8
+    const sinR = 0.6
     for (let k = 0; k < 4; k++) {
       v += amp * n2(px, py, s + k * 7)
-      px *= 2.02
-      py *= 2.04
+      const nx = (px * cosR - py * sinR) * 2.02
+      const ny = (px * sinR + py * cosR) * 2.04
+      px = nx
+      py = ny
       amp *= 0.5
     }
     return v
@@ -247,21 +253,23 @@ function createFallbackNebulaTexture() {
     const ny = y / h
     for (let x = 0; x < w; x++) {
       const nx = x / w
-      const warpX = fbm2(nx * 3.1, ny * 2.2, 11)
-      const warpY = fbm2(nx * 2.9 + 4.1, ny * 2.1 + 1.9, 23)
-      const cloud = fbm2(nx * 3.4 + warpX * 1.4, ny * 2.4 + warpY * 1.3, 37)
-      const dust = fbm2(nx * 5.2 - warpX * 0.9, ny * 4.0 + warpY * 0.7, 71)
-      const cx = (nx - 0.5) * 1.35
+      const warpX = fbm2(nx * 2.8, ny * 2.1, 11)
+      const warpY = fbm2(nx * 2.6 + 4.1, ny * 2.0 + 1.9, 23)
+      const cloud = fbm2(nx * 3.1 + warpX * 1.5, ny * 2.3 + warpY * 1.4, 37)
+      const dust = fbm2(nx * 5.0 - warpX * 1.0, ny * 3.8 + warpY * 0.8, 71)
+      const bandCoord = (ny - 0.52) - (nx - 0.5) * 0.36 + (warpX - 0.5) * 0.22
+      const milkyBand = Math.exp(-(bandCoord * bandCoord) * 10.5)
+      const cx = (nx - 0.5) * 1.3
       const cy = (ny - 0.5) * 1.15
-      const vign = Math.max(0, 1 - Math.hypot(cx, cy) * 1.15)
-      const lane = 1 - Math.max(0, (dust - 0.48) * 1.6)
-      const d = Math.max(0, (cloud - 0.34) * 1.75) * vign * lane
+      const vign = Math.max(0, 1 - Math.hypot(cx, cy) * 1.08)
+      const lane = 1 - Math.max(0, (dust - 0.46) * 1.72)
+      const d = Math.max(0, (cloud - 0.30) * 1.65) * vign * lane * (0.48 + 0.52 * milkyBand)
 
       const idx = (y * w + x) * 4
-      data[idx] = Math.round(28 + warpX * 56)
-      data[idx + 1] = Math.round(22 + (1 - warpY) * 42)
-      data[idx + 2] = Math.round(76 + cloud * 92)
-      data[idx + 3] = Math.round(Math.min(1, d) * 165)
+      data[idx] = Math.round(24 + warpX * 68 + milkyBand * 22)
+      data[idx + 1] = Math.round(18 + (1 - warpY) * 38 + milkyBand * 12)
+      data[idx + 2] = Math.round(68 + cloud * 102 + milkyBand * 26)
+      data[idx + 3] = Math.round(Math.min(1, d) * 180)
     }
   }
 
@@ -404,6 +412,38 @@ function getCosmicNoiseLUT() {
   return tex
 }
 
+const ATMOSPHERE_RIM_VERTEX = `
+  varying vec3 vWorldNormal;
+  varying vec3 vViewDir;
+  void main() {
+    vec4 worldPos = modelMatrix * vec4(position, 1.0);
+    vWorldNormal = normalize(mat3(modelMatrix) * normal);
+    vViewDir = normalize(cameraPosition - worldPos.xyz);
+    gl_Position = projectionMatrix * viewMatrix * worldPos;
+  }
+`
+
+const ATMOSPHERE_RIM_FRAGMENT = `
+  uniform vec3 uColor;
+  uniform vec3 uTwilightColor;
+  uniform vec3 uSunDir;
+  uniform float uIntensity;
+  varying vec3 vWorldNormal;
+  varying vec3 vViewDir;
+  void main() {
+    vec3 n = normalize(vWorldNormal);
+    vec3 v = normalize(vViewDir);
+    float ndotv = clamp(dot(n, v), 0.0, 1.0);
+    float rim = pow(max(0.001, 1.0 - ndotv), 5.2);
+    float sunDot = dot(n, normalize(uSunDir));
+    float dayMask = smoothstep(-0.2, 0.55, sunDot);
+    float twilightMask = exp(-pow((sunDot + 0.04) * 4.2, 2.0));
+    vec3 limbCol = mix(uColor, uTwilightColor, twilightMask * 0.72);
+    float alpha = clamp(rim * (0.04 + 0.96 * dayMask) * uIntensity, 0.0, 0.34);
+    gl_FragColor = vec4(limbCol, alpha);
+  }
+`
+
 const NEBULA_FAR_FRAGMENT = `
   uniform sampler2D uNoiseTex;
   uniform float uTime;
@@ -411,42 +451,48 @@ const NEBULA_FAR_FRAGMENT = `
   uniform float uFinale;
   varying vec2 vUv;
 
+  const mat2 OCT_ROT_A = mat2(0.80, -0.60, 0.60, 0.80);
+  const mat2 OCT_ROT_B = mat2(-0.54, -0.84, 0.84, -0.54);
+
   void main() {
     vec2 uv = vUv;
     vec2 p = (uv - 0.5) * vec2(1.42, 0.9) + vec2(uScroll * 0.04, uScroll * 0.03) + vec2(0.18, 0.42);
 
     vec4 n0 = texture2D(uNoiseTex, p + vec2(uTime * 0.0007, 0.0));
-    vec4 n1 = texture2D(uNoiseTex, p * 1.45 + n0.rg * 0.44 + vec2(0.31, 0.17));
-    vec4 n2 = texture2D(uNoiseTex, p * 3.1 - n1.gr * 0.42 + vec2(0.55, 0.72));
-    vec4 n3 = texture2D(uNoiseTex, p * 6.4 + n2.rg * 0.28 + vec2(0.12, 0.84));
+    vec4 n1 = texture2D(uNoiseTex, (OCT_ROT_A * p) * 1.48 + n0.rg * 0.46 + vec2(0.31, 0.17));
+    vec4 n2 = texture2D(uNoiseTex, (OCT_ROT_B * p) * 3.18 - n1.gr * 0.44 + vec2(0.55, 0.72));
 
-    float macroGas = mix(n1.r, n2.r, 0.28);
-    float tendrils = pow(max(0.001, mix(n2.b, n3.b, 0.52)), 2.2);
-    float dustLanes = smoothstep(0.47, 0.74, mix(n2.a, n3.a, 0.42));
+    float macroGas = mix(n1.r, n2.r, 0.34);
+    float td = mix(n2.b, n1.b, 0.34);
+    float tendrils = td * td;
+    float dustLanes = smoothstep(0.45, 0.74, mix(n2.a, n1.a, 0.38));
 
+    // Irregular skewed galactic dust arm sweep (avoids round circular masks)
+    vec2 warpArm = (uv - 0.5) + (n0.rg - 0.5) * 0.24 - (n1.ba - 0.5) * 0.10;
     vec2 sweepUv = vec2(
-      (uv.x - 0.5) * 1.32 + (uv.y - 0.5) * 0.42,
-      (uv.y - 0.5) * 1.12 - (uv.x - 0.5) * 0.24
+      warpArm.x * 1.18 + warpArm.y * 0.52,
+      warpArm.y * 1.24 - warpArm.x * 0.36
     );
-    float galacticEnvelope = smoothstep(0.92, 0.14, length(sweepUv));
+    float galacticEnvelope = smoothstep(0.96, 0.16, length(sweepUv));
 
-    vec3 voidBlue = vec3(0.003, 0.005, 0.015);
-    vec3 deepIndigo = vec3(0.022, 0.04, 0.135);
-    vec3 cobaltGas = vec3(0.062, 0.142, 0.41);
-    vec3 mutedPurple = vec3(0.115, 0.064, 0.245);
-    vec3 lavenderRim = vec3(0.32, 0.24, 0.58);
+    vec3 voidBlue = vec3(0.002, 0.004, 0.013);
+    vec3 deepIndigo = vec3(0.017, 0.034, 0.128);
+    vec3 cobaltGas = vec3(0.056, 0.136, 0.395);
+    vec3 mutedPurple = vec3(0.132, 0.064, 0.275);
+    vec3 roseMagenta = vec3(0.40, 0.15, 0.36);
+    vec3 lavenderRim = vec3(0.36, 0.27, 0.62);
 
-    float gasBody = smoothstep(0.34, 0.78, macroGas);
+    float gasBody = smoothstep(0.33, 0.78, macroGas);
     vec3 col = mix(voidBlue, deepIndigo, smoothstep(0.24, 0.62, macroGas));
     col = mix(col, cobaltGas, smoothstep(0.38, 0.80, n0.r * 0.4 + macroGas * 0.6) * 0.86);
-    col = mix(col, mutedPurple, smoothstep(0.46, 0.84, n1.g) * 0.64);
-    col = mix(col, lavenderRim, smoothstep(0.34, 0.78, tendrils) * 0.52);
+    col = mix(col, mutedPurple, smoothstep(0.45, 0.84, n1.g) * 0.68);
+    col = mix(col, roseMagenta, smoothstep(0.54, 0.88, tendrils * 0.7 + n1.b * 0.3) * 0.40);
+    col = mix(col, lavenderRim, smoothstep(0.38, 0.82, tendrils) * 0.48);
 
-    // Sharp silhouetted cosmic dust carving crisp branching channels through gas
-    col *= mix(1.0, 0.12, dustLanes * 0.88);
+    col *= mix(1.0, 0.09, dustLanes * 0.90);
 
     float edgeCalm = 1.0 - uFinale * 0.22 * smoothstep(0.32, 0.88, length(sweepUv));
-    float alpha = (gasBody * 0.72 + tendrils * 0.28) * galacticEnvelope * (1.0 - dustLanes * 0.36) * edgeCalm;
+    float alpha = (gasBody * 0.70 + tendrils * 0.30) * galacticEnvelope * (1.0 - dustLanes * 0.40) * edgeCalm;
 
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.9));
   }
@@ -460,53 +506,58 @@ const NEBULA_MID_FRAGMENT = `
   uniform float uHasSelection;
   varying vec2 vUv;
 
+  const mat2 OCT_ROT_M1 = mat2(0.76, 0.65, -0.65, 0.76);
+  const mat2 OCT_ROT_M2 = mat2(-0.68, 0.73, -0.73, -0.68);
+
   void main() {
     vec2 uv = vUv;
     vec2 p = (uv - 0.5) * vec2(1.65, 1.06) + vec2(uScroll * 0.09, uScroll * 0.06) + vec2(0.64, 0.28);
 
     vec4 n0 = texture2D(uNoiseTex, p + vec2(uTime * 0.001, -uTime * 0.0008));
-    vec4 n1 = texture2D(uNoiseTex, p * 1.55 + n0.rg * 0.46 + vec2(0.22, 0.53));
-    vec4 n2 = texture2D(uNoiseTex, p * 3.4 - n1.gr * 0.4 + vec2(0.41, 0.19));
-    vec4 n3 = texture2D(uNoiseTex, p * 6.8 + n2.rg * 0.32 + vec2(0.73, 0.11));
+    vec4 n1 = texture2D(uNoiseTex, (OCT_ROT_M1 * p) * 1.56 + n0.rg * 0.48 + vec2(0.22, 0.53));
+    vec4 n2 = texture2D(uNoiseTex, (OCT_ROT_M2 * p) * 3.35 - n1.gr * 0.42 + vec2(0.41, 0.19));
+    vec4 n3 = texture2D(uNoiseTex, (OCT_ROT_M1 * p) * 6.75 + n2.rg * 0.32 + vec2(0.73, 0.11));
 
-    float billow = mix(n1.r, n0.g, 0.3);
-    float fineFilaments = pow(max(0.001, mix(n2.b, n3.b, 0.58)), 2.35);
-    float mediumWisps = pow(max(0.001, n1.b), 1.85);
-    float sharpDust = smoothstep(0.48, 0.74, mix(n2.a, n3.a, 0.48));
+    float billow = mix(n1.r, n0.g, 0.32);
+    float ff = mix(n2.b, n3.b, 0.58);
+    float fineFilaments = ff * ff * (0.4 + 0.6 * ff);
+    float mediumWisps = n1.b * n1.b;
+    float sharpDust = smoothstep(0.46, 0.74, mix(n2.a, n3.a, 0.48));
 
-    // Irregular asymmetric emission regions preserving broad dark voids between arms
-    vec2 cBlueR = (uv - vec2(0.77, 0.63)) * vec2(1.42, 1.32);
-    vec2 cVioletL = (uv - vec2(0.25, 0.51)) * vec2(1.42, 1.28);
-    vec2 cLowerR = (uv - vec2(0.73, 0.30)) * vec2(1.48, 1.38);
-    vec2 cHeart = (uv - vec2(0.50, 0.47)) * vec2(1.28, 1.48);
-    float regionMask = max(
-      max(exp(-dot(cBlueR, cBlueR) * 2.0), exp(-dot(cVioletL, cVioletL) * 1.95)),
-      max(exp(-dot(cLowerR, cLowerR) * 1.9), exp(-dot(cHeart, cHeart) * 1.65) * 0.66)
-    );
+    // Warped irregular organic spiral arms + quieter center pocket keeping heading/cards sharp
+    vec2 wUv = uv + (n0.rg - 0.5) * 0.25 - (n1.ba - 0.5) * 0.13;
+    float bandDiffA = ((wUv.y - 0.52) - (wUv.x - 0.5) * 0.58) * 3.2;
+    float bandDiffB = ((wUv.y - 0.44) + (wUv.x - 0.5) * 0.42) * 3.6;
+    float diagBandA = exp(-(bandDiffA * bandDiffA));
+    float diagBandB = exp(-(bandDiffB * bandDiffB));
+    float flankWeight = smoothstep(0.10, 0.42, abs(uv.x - 0.5));
+    float regionMask = max(diagBandA, diagBandB * 0.82) * mix(0.46, 1.0, flankWeight);
 
-    float scrollWarmth = smoothstep(0.2, 0.85, uScroll);
+    float scrollWarmth = smoothstep(0.18, 0.86, uScroll);
 
-    vec3 deepSlateBlue = vec3(0.02, 0.042, 0.14);
-    vec3 cobaltGas = vec3(0.075, 0.185, 0.49);
-    vec3 softViolet = vec3(0.18, 0.09, 0.38);
-    vec3 mutedMagenta = vec3(0.44, 0.105, 0.35);
+    vec3 deepSlateBlue = vec3(0.018, 0.038, 0.13);
+    vec3 cobaltGas = vec3(0.072, 0.178, 0.47);
+    vec3 softViolet = vec3(0.19, 0.092, 0.40);
+    vec3 mutedMagenta = vec3(0.48, 0.125, 0.38);
+    vec3 roseGoldWisp = vec3(0.72, 0.36, 0.54);
     vec3 lavenderHighlight = vec3(0.52, 0.40, 0.86);
 
-    float blueArmBias = exp(-dot(cBlueR, cBlueR) * 2.2);
-    vec3 col = mix(deepSlateBlue, cobaltGas, smoothstep(0.32, 0.74, billow) * (0.65 + 0.55 * blueArmBias));
-    col = mix(col, softViolet, smoothstep(0.44, 0.82, n1.g * 0.55 + billow * 0.45) * (0.85 - 0.35 * blueArmBias));
-    col = mix(col, mutedMagenta, smoothstep(0.38, 0.82, mediumWisps * 0.65 + n0.b * 0.35) * (0.38 + 0.32 * scrollWarmth));
-    col = mix(col, lavenderHighlight, smoothstep(0.26, 0.72, fineFilaments) * 0.62);
+    float blueArmBias = diagBandA;
+    vec3 col = mix(deepSlateBlue, cobaltGas, smoothstep(0.32, 0.74, billow) * (0.62 + 0.55 * blueArmBias));
+    col = mix(col, softViolet, smoothstep(0.44, 0.82, n1.g * 0.55 + billow * 0.45) * (0.88 - 0.32 * blueArmBias));
+    col = mix(col, mutedMagenta, smoothstep(0.38, 0.82, mediumWisps * 0.65 + n0.b * 0.35) * (0.38 + 0.34 * scrollWarmth));
+    col = mix(col, roseGoldWisp, smoothstep(0.54, 0.90, fineFilaments) * (0.16 + 0.26 * scrollWarmth));
+    col = mix(col, lavenderHighlight, smoothstep(0.28, 0.74, fineFilaments) * 0.54);
 
-    float heartPocket = exp(-dot(cHeart, cHeart) * 2.9);
-    col = mix(col, mix(vec3(0.56, 0.22, 0.50), lavenderHighlight, 0.52), heartPocket * (0.18 + uFinale * 0.42) * smoothstep(0.32, 0.78, billow));
+    vec2 cHeart = (wUv - vec2(0.50, 0.47)) * vec2(1.32, 1.48);
+    float heartPocket = exp(-dot(cHeart, cHeart) * 3.1);
+    col = mix(col, mix(vec3(0.58, 0.24, 0.52), lavenderHighlight, 0.52), heartPocket * (0.14 + uFinale * 0.38) * smoothstep(0.32, 0.78, billow));
 
-    // Dark dust rifts separating luminous clouds from neighboring black-blue voids
-    col *= mix(1.0, 0.07, sharpDust * 0.92);
+    col *= mix(1.0, 0.06, sharpDust * 0.92);
 
     float calmDim = mix(1.0, 0.65, uHasSelection);
-    float cloudDensity = smoothstep(0.38, 0.82, billow * 0.62 + fineFilaments * 0.42 + mediumWisps * 0.18);
-    float alpha = (cloudDensity * regionMask * (1.0 - sharpDust * 0.52) * 0.64 + heartPocket * uFinale * 0.1) * calmDim;
+    float cloudDensity = smoothstep(0.35, 0.82, billow * 0.6 + fineFilaments * 0.42 + mediumWisps * 0.18);
+    float alpha = (cloudDensity * regionMask * (1.0 - sharpDust * 0.52) * 0.64 + heartPocket * uFinale * 0.09) * calmDim;
 
     gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.84));
   }
@@ -520,27 +571,30 @@ const NEBULA_NEAR_WISP_FRAGMENT = `
   uniform float uHasSelection;
   varying vec2 vUv;
 
+  const mat2 OCT_ROT_N = mat2(0.62, -0.78, 0.78, 0.62);
+
   void main() {
     vec2 uv = vUv;
     vec2 p = (uv - 0.5) * vec2(2.15, 1.38) + vec2(uScroll * 0.14 - 0.06, uScroll * 0.1) + vec2(0.11, 0.77);
 
     vec4 n0 = texture2D(uNoiseTex, p + vec2(uTime * 0.0014, uTime * 0.0009));
-    vec4 n1 = texture2D(uNoiseTex, p * 2.25 + n0.rg * 0.48);
+    vec4 n1 = texture2D(uNoiseTex, (OCT_ROT_N * p) * 2.25 + n0.rg * 0.48);
     vec4 n2 = texture2D(uNoiseTex, p * 5.2 - n1.rg * 0.35);
 
-    float filamentRidge = pow(max(0.001, mix(n1.b, n2.b, 0.62)), 2.8);
-    float fineBreakup = smoothstep(0.38, 0.78, n2.a);
+    float fr = mix(n1.b, n2.b, 0.62);
+    float filamentRidge = fr * fr * fr;
+    float fineBreakup = smoothstep(0.36, 0.78, n2.a);
 
     vec2 centered = (uv - 0.5) * vec2(1.32, 1.15);
     float vign = smoothstep(0.92, 0.18, length(centered));
 
     // Crisp filamentary shock-front wisps only; zero blurry haze
     float wispMask = smoothstep(0.28, 0.74, filamentRidge) * fineBreakup * vign;
-    vec3 col = mix(vec3(0.28, 0.24, 0.66), vec3(0.72, 0.32, 0.66), smoothstep(0.42, 0.82, n0.r));
-    col = mix(col, vec3(0.66, 0.58, 0.98), smoothstep(0.45, 0.88, filamentRidge) * 0.62);
+    vec3 col = mix(vec3(0.28, 0.24, 0.68), vec3(0.76, 0.34, 0.68), smoothstep(0.42, 0.82, n0.r));
+    col = mix(col, vec3(0.68, 0.60, 0.98), smoothstep(0.45, 0.88, filamentRidge) * 0.64);
 
-    float intensity = wispMask * (0.28 + uFinale * 0.14) * mix(1.0, 0.55, uHasSelection);
-    gl_FragColor = vec4(col, clamp(intensity, 0.0, 0.46));
+    float intensity = wispMask * (0.29 + uFinale * 0.14) * mix(1.0, 0.55, uHasSelection);
+    gl_FragColor = vec4(col, clamp(intensity, 0.0, 0.48));
   }
 `
 
@@ -548,54 +602,85 @@ const GAS_GIANT_FRAGMENT = `
   uniform sampler2D uNoiseTex;
   uniform float uTime;
   uniform float uFinale;
-  varying vec3 vNormal;
+  varying vec3 vWorldNormal;
   varying vec3 vPos;
-  varying vec3 vViewPos;
+  varying vec3 vViewDir;
+
+  // Seamless 3D directional sampling over periodic noise LUT (eliminates atan UV seams & pole pinching)
+  vec4 samplePlanetNoise(vec3 d, float scaleLon, float scaleLat, float drift) {
+    vec2 pA = vec2(d.x * scaleLon + drift, d.y * scaleLat + 0.5);
+    vec2 pB = vec2(d.z * scaleLon - drift * 0.82, d.y * scaleLat + 0.27);
+    float w = clamp(abs(d.z) / (abs(d.x) + abs(d.z) + 0.0001), 0.0, 1.0);
+    w = w * w * (3.0 - 2.0 * w);
+    return mix(texture2D(uNoiseTex, pA), texture2D(uNoiseTex, pB), w);
+  }
 
   void main() {
-    vec3 n = normalize(vNormal);
-    vec3 v = normalize(vViewPos);
-    vec3 sunDir = normalize(vec3(0.76, 0.42, 0.48));
+    vec3 n = normalize(vWorldNormal);
+    vec3 v = normalize(vViewDir);
+    vec3 sunDir = normalize(vec3(0.66, 0.44, 0.61));
+    vec3 bounceDir = normalize(vec3(-0.62, -0.45, 0.48));
 
+    vec3 dir = normalize(vPos);
+    float y = dir.y;
+    float drift = uTime * 0.0014;
+
+    // Multi-scale turbulent wind-sheared cloud advection
+    vec4 nFlow = samplePlanetNoise(dir, 0.42, 0.72, drift);
+    vec3 eddyDir = normalize(dir + vec3((nFlow.r - 0.5) * 0.26, (nFlow.g - 0.5) * 0.14, (nFlow.b - 0.5) * 0.26));
+    vec4 nCurl = samplePlanetNoise(eddyDir, 1.15, 1.85, -drift * 1.4);
+    vec3 streakDir = normalize(eddyDir + vec3((nCurl.g - 0.5) * 0.18, (nCurl.r - 0.5) * 0.06, (nCurl.b - 0.5) * 0.18));
+    vec4 nFine = samplePlanetNoise(streakDir, 2.8, 5.2, drift * 2.1);
+
+    // Non-uniform, asymmetrical planetary cloud belts (avoids repetitive horizontal stripes)
+    float yShear = y + (nFlow.r - 0.5) * 0.14 + (nCurl.g - 0.5) * 0.068 + (nFine.b - 0.5) * 0.022;
+    float bandPrimary = sin(yShear * 5.8 + cos(yShear * 2.4 + 0.5) * 0.85 + 0.35) * 0.5 + 0.5;
+    float bandSecondary = sin(yShear * 11.4 - nCurl.r * 1.9 + sin(yShear * 3.7) * 0.6) * 0.5 + 0.5;
+    float fineJet = smoothstep(0.32, 0.78, nFine.a * 0.62 + nCurl.b * 0.38);
+
+    // Coherent oval anticyclone storm vortex anchored seamlessly in 3D sphere direction
+    vec3 stormAxis = normalize(vec3(0.36, -0.27, 0.89));
+    vec3 stormDelta = dir - stormAxis;
+    float dLat = dot(stormDelta, vec3(0.0, 1.0, 0.0));
+    float dLon = length(stormDelta - vec3(0.0, dLat, 0.0));
+    float stormDist2 = (dLon * dLon) * 32.0 + (dLat * dLat) * 95.0;
+    float stormMask = exp(-stormDist2);
+    float stormEye = exp(-stormDist2 * 3.2);
+    float stormSwirl = sin(stormDist2 * 4.5 + nCurl.r * 2.2) * 0.5 + 0.5;
+
+    vec3 polarDeep = vec3(0.016, 0.026, 0.076);
+    vec3 beltNavy = vec3(0.044, 0.088, 0.245);
+    vec3 zoneCobalt = vec3(0.115, 0.228, 0.485);
+    vec3 jetIndigo = vec3(0.215, 0.195, 0.435);
+    vec3 cloudSlate = vec3(0.42, 0.45, 0.72);
+    vec3 cirrusIce = vec3(0.58, 0.61, 0.86);
+    vec3 stormPlum = vec3(0.38, 0.25, 0.48);
+
+    vec3 albedo = mix(beltNavy, zoneCobalt, smoothstep(0.22, 0.82, bandPrimary));
+    albedo = mix(albedo, jetIndigo, smoothstep(0.36, 0.86, bandSecondary * 0.64 + nFlow.g * 0.36) * 0.58);
+    albedo = mix(albedo, cloudSlate, smoothstep(0.45, 0.88, fineJet * 0.68 + bandPrimary * 0.32) * 0.48);
+    albedo = mix(albedo, cirrusIce, smoothstep(0.68, 0.95, nFine.b * 0.7 + bandSecondary * 0.3) * 0.32);
+    albedo = mix(albedo, polarDeep, smoothstep(0.54, 0.96, abs(y)) * 0.82);
+    albedo = mix(albedo, mix(stormPlum, cirrusIce, stormEye * 0.45), stormMask * (0.48 + 0.35 * stormSwirl));
+
+    // Directional solar illumination with Lommel-Seeliger-like cloud limb shading
     float sunDot = dot(n, sunDir);
-    float terminator = smoothstep(-0.14, 0.52, sunDot);
-    float nightAmbient = 0.016;
-
-    float lon = atan(vPos.z, vPos.x) * 0.15915 + 0.5;
-    float nLat = clamp(vPos.y / 2.65, -1.0, 1.0);
-
-    vec4 nFlow = texture2D(uNoiseTex, vec2(lon + uTime * 0.0022, nLat * 0.38 + 0.5));
-    vec4 nSwirl = texture2D(uNoiseTex, vec2(lon * 2.2 - uTime * 0.0016 + nFlow.r * 0.22, nLat * 0.72 + 0.5));
-    vec4 nFine = texture2D(uNoiseTex, vec2(lon * 4.4 + nSwirl.g * 0.18, nLat * 1.45 + 0.5));
-
-    // Broad atmospheric belts & sheared cyclone wisps (no sharp uniform zebra stripes)
-    float broadBelts = sin(nLat * 2.25 + nFlow.r * 0.95 + 0.6) * 0.5 + 0.5;
-    float midZones = sin(nLat * 4.15 - nSwirl.r * 1.45) * 0.5 + 0.5;
-    float shear = nSwirl.g * 0.6 + nFine.b * 0.4;
-
-    vec3 polarNight = vec3(0.016, 0.026, 0.088);
-    vec3 deepCobalt = vec3(0.048, 0.105, 0.32);
-    vec3 glacierBlue = vec3(0.135, 0.265, 0.56);
-    vec3 violetZone = vec3(0.21, 0.155, 0.42);
-    vec3 creamLavender = vec3(0.52, 0.44, 0.78);
-
-    vec3 albedo = mix(polarNight, deepCobalt, smoothstep(0.18, 0.84, broadBelts));
-    albedo = mix(albedo, glacierBlue, smoothstep(0.32, 0.82, midZones * 0.62 + shear * 0.38) * 0.82);
-    albedo = mix(albedo, violetZone, smoothstep(0.44, 0.86, nSwirl.r * 0.7 + broadBelts * 0.3) * 0.52);
-    albedo = mix(albedo, creamLavender, smoothstep(0.66, 0.94, nFine.b * 0.55 + midZones * 0.45) * 0.32);
-
-    float polarShade = 1.0 - smoothstep(0.56, 1.0, abs(nLat)) * 0.46;
     float ndotv = clamp(dot(n, v), 0.0, 1.0);
-    float limbDark = pow(max(0.06, ndotv), 0.32);
+    float diffuse = smoothstep(-0.14, 0.62, sunDot) * pow(max(0.0, sunDot * 0.82 + 0.18), 0.78);
+    float limbDark = pow(max(0.08, ndotv), 0.26);
 
-    float twilight = exp(-pow(sunDot * 4.0, 2.0)) * 0.16;
-    vec3 lit = albedo * polarShade * limbDark * (nightAmbient + terminator * 1.08);
-    lit += vec3(0.22, 0.14, 0.42) * twilight * albedo;
+    // Restrained twilight scattering along terminator & soft cosmic ring-bounce fill on night side
+    float terminatorScatter = exp(-pow((sunDot + 0.02) * 4.4, 2.0)) * 0.18;
+    float nightBounce = clamp(dot(n, bounceDir), 0.0, 1.0) * (1.0 - smoothstep(-0.2, 0.2, sunDot)) * 0.055;
 
-    // Restrained backlit Rayleigh atmospheric rim strictly favoring sunlit crescent
-    float fresnel = pow(max(0.001, 1.0 - ndotv), 4.0);
-    float rimSunMask = 0.08 + 0.92 * smoothstep(-0.18, 0.68, sunDot);
-    lit += vec3(0.42, 0.5, 0.92) * fresnel * rimSunMask * (0.42 + uFinale * 0.14);
+    vec3 lit = albedo * limbDark * (0.011 + diffuse * 1.14);
+    lit += albedo * vec3(0.26, 0.16, 0.38) * terminatorScatter;
+    lit += albedo * vec3(0.24, 0.30, 0.62) * nightBounce;
+
+    // Subtle sunlit upper-atmosphere forward scatter near limb only
+    float fresnel = pow(max(0.001, 1.0 - ndotv), 4.8);
+    float dayLimb = smoothstep(-0.18, 0.58, sunDot);
+    lit += mix(vec3(0.42, 0.54, 0.92), vec3(0.72, 0.48, 0.78), terminatorScatter * 3.0) * fresnel * dayLimb * (0.19 + uFinale * 0.06);
 
     gl_FragColor = vec4(lit, 1.0);
   }
@@ -615,6 +700,7 @@ const GAS_RING_VERTEX_SHADER = `
 `
 
 const GAS_RING_FRAGMENT_SHADER = `
+  uniform sampler2D uNoiseTex;
   uniform vec3 uPlanetCenter;
   uniform float uPlanetRadius;
   varying vec3 vLocalPos;
@@ -622,76 +708,207 @@ const GAS_RING_FRAGMENT_SHADER = `
 
   void main() {
     float r = length(vLocalPos.xy);
-    float t = clamp((r - 3.35) / 1.55, 0.0, 1.0);
+    float t = clamp((r - 3.35) / 1.57, 0.0, 1.0);
     if (t <= 0.0 || t >= 1.0) discard;
 
-    float profile = smoothstep(0.0, 0.18, t) * smoothstep(1.0, 0.82, t);
-    float division = 1.0 - smoothstep(0.075, 0.0, abs(t - 0.56)) * 0.78;
-    float fineRings = 0.62 + 0.38 * sin(t * 36.0) * cos(t * 13.0);
+    // Distinct astronomical subdivisions: denser B-ring (inner), Cassini division (~0.56), cooler Encke A-ring (outer) + faint F-ring
+    float profile = smoothstep(0.0, 0.11, t) * smoothstep(1.0, 0.88, t);
+    float cassiniGap = 1.0 - smoothstep(0.055, 0.008, abs(t - 0.555)) * 0.94;
+    float enckeGap = 1.0 - smoothstep(0.024, 0.004, abs(t - 0.835)) * 0.82;
+    float keelerGap = 1.0 - smoothstep(0.012, 0.002, abs(t - 0.925)) * 0.58;
+    float division = cassiniGap * enckeGap * keelerGap;
 
-    vec3 sunDir = normalize(vec3(0.76, 0.42, 0.48));
+    float ang = atan(vLocalPos.y, vLocalPos.x);
+    vec4 rTex = texture2D(uNoiseTex, vec2(t * 2.15 + 0.17, cos(ang) * 0.04 + sin(ang) * 0.04 + t * 0.55));
+    vec4 rFine = texture2D(uNoiseTex, vec2(t * 7.4 - 0.31, sin(ang) * 0.03 + t * 1.8));
+    float ringletWave = 0.52 + 0.3 * rTex.r + 0.18 * rFine.b;
+    float narrowRinglets = smoothstep(0.24, 0.82, rTex.a * 0.6 + rFine.r * 0.4);
+
+    // B-ring is slightly denser and brighter than outer A-ring
+    float bRingDensity = mix(1.08, 0.66, smoothstep(0.46, 0.64, t));
+    float fRingRim = exp(-pow((t - 0.962) * 58.0, 2.0)) * 0.42;
+
+    vec3 sunDir = normalize(vec3(0.66, 0.44, 0.61));
     vec3 rel = vWorldPos - uPlanetCenter;
     float proj = dot(rel, sunDir);
     float shadowMask = 1.0;
     if (proj < 0.0) {
       float perpDist = length(rel - sunDir * proj);
-      shadowMask = smoothstep(uPlanetRadius * 0.9, uPlanetRadius * 1.12, perpDist);
+      shadowMask = smoothstep(uPlanetRadius * 0.92, uPlanetRadius * 1.09, perpDist);
     }
 
-    vec3 ringCol = mix(vec3(0.22, 0.28, 0.58), vec3(0.56, 0.46, 0.84), t);
-    ringCol = mix(ringCol, vec3(0.76, 0.64, 0.9), smoothstep(0.62, 0.94, fineRings) * 0.38);
-    float alpha = profile * division * fineRings * (0.035 + 0.23 * shadowMask);
+    vec3 bRingTint = mix(vec3(0.32, 0.38, 0.68), vec3(0.62, 0.56, 0.80), narrowRinglets);
+    vec3 aRingTint = mix(vec3(0.24, 0.30, 0.56), vec3(0.50, 0.54, 0.78), narrowRinglets);
+    vec3 ringCol = mix(bRingTint, aRingTint, smoothstep(0.48, 0.64, t));
+    ringCol = mix(ringCol, vec3(0.76, 0.74, 0.90), smoothstep(0.68, 0.96, rFine.b) * 0.28);
 
-    gl_FragColor = vec4(ringCol * (0.22 + 0.85 * shadowMask), alpha);
+    float density = clamp(profile * division * ringletWave * bRingDensity + fRingRim, 0.0, 1.0);
+    float alpha = density * (0.022 + 0.255 * shadowMask);
+
+    gl_FragColor = vec4(ringCol * (0.14 + 0.86 * shadowMask), alpha);
+  }
+`
+
+const CREPE_RING_FRAGMENT_SHADER = `
+  uniform sampler2D uNoiseTex;
+  uniform vec3 uPlanetCenter;
+  uniform float uPlanetRadius;
+  varying vec3 vLocalPos;
+  varying vec3 vWorldPos;
+
+  void main() {
+    float r = length(vLocalPos.xy);
+    float t = clamp((r - 2.86) / 0.52, 0.0, 1.0);
+    if (t <= 0.0 || t >= 1.0) discard;
+
+    float profile = smoothstep(0.0, 0.26, t) * smoothstep(1.0, 0.76, t);
+    vec4 n = texture2D(uNoiseTex, vec2(t * 3.2 + 0.4, t * 1.1));
+    float dustBands = 0.5 + 0.5 * n.r;
+
+    vec3 sunDir = normalize(vec3(0.66, 0.44, 0.61));
+    vec3 rel = vWorldPos - uPlanetCenter;
+    float proj = dot(rel, sunDir);
+    float shadowMask = 1.0;
+    if (proj < 0.0) {
+      float perpDist = length(rel - sunDir * proj);
+      shadowMask = smoothstep(uPlanetRadius * 0.92, uPlanetRadius * 1.09, perpDist);
+    }
+
+    vec3 col = mix(vec3(0.18, 0.22, 0.44), vec3(0.44, 0.36, 0.64), t);
+    float alpha = profile * dustBands * (0.015 + 0.095 * shadowMask);
+    gl_FragColor = vec4(col * (0.16 + 0.84 * shadowMask), alpha);
+  }
+`
+
+const RING_PARTICLE_VERTEX_SHADER = `
+  attribute vec3 aColor;
+  attribute float aSize;
+  uniform vec3 uPlanetCenter;
+  uniform float uPlanetRadius;
+  uniform float uPixelRatio;
+  varying vec3 vColor;
+  varying float vShadow;
+
+  void main() {
+    vColor = aColor;
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vec3 sunDir = normalize(vec3(0.66, 0.44, 0.61));
+    vec3 rel = wp.xyz - uPlanetCenter;
+    float proj = dot(rel, sunDir);
+    float shadowMask = 1.0;
+    if (proj < 0.0) {
+      float perpDist = length(rel - sunDir * proj);
+      shadowMask = smoothstep(uPlanetRadius * 0.92, uPlanetRadius * 1.09, perpDist);
+    }
+    vShadow = 0.14 + 0.86 * shadowMask;
+    vec4 mvPos = viewMatrix * wp;
+    gl_PointSize = max(1.0, aSize * uPixelRatio * (18.0 / max(2.0, -mvPos.z)));
+    gl_Position = projectionMatrix * mvPos;
+  }
+`
+
+const RING_PARTICLE_FRAGMENT_SHADER = `
+  varying vec3 vColor;
+  varying float vShadow;
+
+  void main() {
+    float d = length(gl_PointCoord - vec2(0.5));
+    if (d > 0.5) discard;
+    float soft = smoothstep(0.5, 0.08, d);
+    gl_FragColor = vec4(vColor * vShadow, soft * 0.55 * vShadow);
+  }
+`
+
+const COSMIC_ARC_VERTEX = `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+
+const COSMIC_ARC_FRAGMENT = `
+  uniform vec3 uColorA;
+  uniform vec3 uColorB;
+  uniform float uTime;
+  uniform float uIntensity;
+  varying vec2 vUv;
+
+  void main() {
+    float tipFade = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x);
+    float core = 0.55 + 0.45 * sin((vUv.x * 3.8 - uTime * 0.22) * 6.2831);
+    vec3 col = mix(uColorA, uColorB, smoothstep(0.18, 0.85, vUv.x));
+    float alpha = tipFade * (0.52 + 0.48 * core) * uIntensity;
+    gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.42));
   }
 `
 
 const DARK_MOON_FRAGMENT = `
   uniform sampler2D uNoiseTex;
+  uniform vec3 uSunDir;
   uniform float uFinale;
-  varying vec3 vNormal;
+  uniform float uShadowDim;
+  varying vec3 vWorldNormal;
   varying vec3 vPos;
-  varying vec3 vViewPos;
+  varying vec3 vViewDir;
+
+  vec4 sampleMoonNoise(vec3 d, float s) {
+    vec2 pA = vec2(d.x * s + 0.17, d.y * s + 0.5);
+    vec2 pB = vec2(d.z * s - 0.31, d.y * s + 0.29);
+    float w = clamp(abs(d.z) / (abs(d.x) + abs(d.z) + 0.0001), 0.0, 1.0);
+    w = w * w * (3.0 - 2.0 * w);
+    return mix(texture2D(uNoiseTex, pA), texture2D(uNoiseTex, pB), w);
+  }
 
   void main() {
-    vec3 n = normalize(vNormal);
-    vec3 v = normalize(vViewPos);
-    vec3 sunDir = normalize(vec3(-0.62, 0.46, 0.58));
+    vec3 n = normalize(vWorldNormal);
+    vec3 v = normalize(vViewDir);
+    vec3 sunDir = normalize(uSunDir);
+    vec3 dir = normalize(vPos);
 
-    vec2 pUv = vec2(atan(vPos.z, vPos.x) * 0.3183 + 0.5, vPos.y * 0.55 + 0.5);
-    vec4 cr = texture2D(uNoiseTex, pUv * 1.8);
-    float craters = cr.r;
-    float micro = cr.a;
+    vec4 cr = sampleMoonNoise(dir, 1.35);
+    vec4 crFine = sampleMoonNoise(dir + vec3(cr.g * 0.14), 3.4);
+    float mareMask = smoothstep(0.32, 0.7, cr.r);
+    float craters = cr.b * 0.58 + crFine.b * 0.42;
+    float micro = mix(cr.a, crFine.a, 0.55);
 
-    float sunDot = dot(n, sunDir) + (craters - 0.5) * 0.22;
-    float terminator = smoothstep(-0.1, 0.48, sunDot);
+    // Subtle crater slope perturbation on the terminator for tangible lunar roughness
+    vec3 tangent = normalize(cross(abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), n));
+    vec3 bitan = cross(n, tangent);
+    vec3 litNormal = normalize(n + (tangent * (crFine.r - 0.5) + bitan * (crFine.b - 0.5)) * 0.34);
 
-    vec3 deepBasalt = vec3(0.02, 0.02, 0.055);
-    vec3 craterSlate = vec3(0.09, 0.078, 0.18);
-    vec3 coolHighlight = vec3(0.32, 0.28, 0.48);
+    float sunDot = dot(litNormal, sunDir);
+    float terminator = smoothstep(-0.08, 0.52, sunDot);
 
-    vec3 surf = mix(deepBasalt, craterSlate, smoothstep(0.28, 0.72, craters));
-    surf = mix(surf, coolHighlight, smoothstep(0.55, 0.85, micro) * 0.4);
+    vec3 deepBasalt = vec3(0.018, 0.02, 0.052);
+    vec3 highlandSlate = vec3(0.092, 0.084, 0.178);
+    vec3 craterRimCol = vec3(0.32, 0.31, 0.50);
 
-    vec3 lit = surf * (0.03 + terminator * 0.94);
+    vec3 surf = mix(deepBasalt, highlandSlate, mareMask * 0.72 + (1.0 - craters) * 0.28);
+    surf = mix(surf, craterRimCol, smoothstep(0.56, 0.88, micro) * 0.42);
+
+    float eclipseMask = 1.0 - clamp(uShadowDim, 0.0, 0.82);
+    float nightBounce = clamp(dot(n, vec3(-0.4, -0.35, 0.65)), 0.0, 1.0) * 0.032;
+    vec3 lit = surf * (0.018 + nightBounce + terminator * 0.96 * eclipseMask);
+
     float ndotv = clamp(dot(n, v), 0.0, 1.0);
-    float rim = pow(max(0.001, 1.0 - ndotv), 4.0) * (0.14 + 0.86 * smoothstep(-0.2, 0.6, sunDot));
-    lit += vec3(0.46, 0.44, 0.74) * rim * (0.32 + uFinale * 0.14);
+    float rim = pow(max(0.001, 1.0 - ndotv), 4.6) * (0.08 + 0.92 * smoothstep(-0.18, 0.58, sunDot));
+    lit += vec3(0.42, 0.46, 0.78) * rim * (0.24 + uFinale * 0.1) * (0.28 + 0.72 * eclipseMask);
 
     gl_FragColor = vec4(lit, 1.0);
   }
 `
 
 const PLANET_VERTEX_SHADER = `
-  varying vec3 vNormal;
+  varying vec3 vWorldNormal;
   varying vec3 vPos;
-  varying vec3 vViewPos;
+  varying vec3 vViewDir;
   void main() {
     vPos = position;
-    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-    vViewPos = -mvPosition.xyz;
-    vNormal = normalize(normalMatrix * normal);
-    gl_Position = projectionMatrix * mvPosition;
+    vec4 worldPos = modelMatrix * vec4(position, 1.0);
+    vWorldNormal = normalize(mat3(modelMatrix) * normal);
+    vViewDir = normalize(cameraPosition - worldPos.xyz);
+    gl_Position = projectionMatrix * viewMatrix * worldPos;
   }
 `
 
@@ -709,6 +926,7 @@ export default function GalaxyBackgroundEngine({
 }) {
   const { size, gl } = useThree()
   const isMobile = size.width < 768
+  const bgLayout = useMemo(() => getConstellationLayout(size), [size])
   const isMemories = phase === 'memories'
   const hasSelection = Boolean(selectedMemoryId)
 
@@ -728,13 +946,25 @@ export default function GalaxyBackgroundEngine({
   const gasGiantMeshRef = useRef(null)
   const gasGiantMatRef = useRef(null)
   const gasRingMatRef = useRef(null)
+  const crepeRingMatRef = useRef(null)
+  const ringParticlesRef = useRef(null)
+  const ringParticleMatRef = useRef(null)
+  const gasMoonGroupRef = useRef(null)
+  const gasMoonMatRef = useRef(null)
   const darkMoonGroupRef = useRef(null)
   const darkMoonMeshRef = useRef(null)
   const darkMoonMatRef = useRef(null)
+  const bgRibbon1MatRef = useRef(null)
+  const bgRibbon2MatRef = useRef(null)
 
   const shooting1Ref = useRef(null)
   const shooting2Ref = useRef(null)
+  const shootTrail1MatRef = useRef(null)
+  const shootHead1MatRef = useRef(null)
+  const shootTrail2MatRef = useRef(null)
+  const shootHead2MatRef = useRef(null)
   const pointerParallaxRef = useRef({ x: 0, y: 0 })
+  const calmedTimeRef = useRef(0)
   const shootStateRef = useRef({
     s1: { timer: 7.5, active: false, progress: 0 },
     s2: { timer: 18.5, active: false, progress: 0 },
@@ -820,7 +1050,10 @@ export default function GalaxyBackgroundEngine({
   }, [distantStarGeo, midStarGeo, dustGeo])
 
   const noiseLUT = useMemo(() => getCosmicNoiseLUT(), [])
-  const fallbackNebulaTex = useMemo(() => createFallbackNebulaTexture(), [])
+  const fallbackNebulaTex = useMemo(
+    () => (noiseLUT ? null : createFallbackNebulaTexture()),
+    [noiseLUT],
+  )
   const ringTexture = useMemo(() => createRingTexture(), [])
   const shootingTrailTex = useMemo(() => createShootingTrailTexture(), [])
 
@@ -925,59 +1158,224 @@ export default function GalaxyBackgroundEngine({
 
   const gasRingUniforms = useMemo(
     () => ({
+      uNoiseTex: { value: noiseLUT },
       uPlanetCenter: { value: new THREE.Vector3(-10.6, 3.85, -21.5) },
-      uPlanetRadius: { value: 2.65 },
+      uPlanetRadius: { value: isMobile ? 2.65 * 0.6 : 2.65 },
     }),
-    [],
+    [noiseLUT, isMobile],
+  )
+
+  const crepeRingUniforms = useMemo(
+    () => ({
+      uNoiseTex: { value: noiseLUT },
+      uPlanetCenter: { value: new THREE.Vector3(-10.6, 3.85, -21.5) },
+      uPlanetRadius: { value: isMobile ? 2.65 * 0.6 : 2.65 },
+    }),
+    [noiseLUT, isMobile],
   )
 
   const darkMoonUniforms = useMemo(
     () => ({
       uNoiseTex: { value: noiseLUT },
+      uSunDir: { value: new THREE.Vector3(-0.62, 0.46, 0.58) },
       uFinale: { value: 0 },
+      uShadowDim: { value: 0 },
     }),
     [noiseLUT],
   )
 
+  const gasMoonUniforms = useMemo(
+    () => ({
+      uNoiseTex: { value: noiseLUT },
+      uSunDir: { value: new THREE.Vector3(0.66, 0.44, 0.61) },
+      uFinale: { value: 0 },
+      uShadowDim: { value: 0 },
+    }),
+    [noiseLUT],
+  )
+
+  const gasHaloUniforms = useMemo(
+    () => ({
+      uColor: { value: new THREE.Color('#6f8bff') },
+      uTwilightColor: { value: new THREE.Color('#c882d4') },
+      uSunDir: { value: new THREE.Vector3(0.66, 0.44, 0.61) },
+      uIntensity: { value: 0.34 },
+    }),
+    [],
+  )
+
+  const gasMoonHaloUniforms = useMemo(
+    () => ({
+      uColor: { value: new THREE.Color('#8ea2ff') },
+      uTwilightColor: { value: new THREE.Color('#b692e8') },
+      uSunDir: { value: new THREE.Vector3(0.66, 0.44, 0.61) },
+      uIntensity: { value: 0.24 },
+    }),
+    [],
+  )
+
+  const darkMoonHaloUniforms = useMemo(
+    () => ({
+      uColor: { value: new THREE.Color('#8d7ce0') },
+      uTwilightColor: { value: new THREE.Color('#b084d4') },
+      uSunDir: { value: new THREE.Vector3(-0.62, 0.46, 0.58) },
+      uIntensity: { value: 0.28 },
+    }),
+    [],
+  )
+
+  const ringParticlesGeo = useMemo(() => {
+    const count = reducedMotion ? 0 : isMobile ? 84 : 210
+    const geo = new THREE.BufferGeometry()
+    const positions = new Float32Array(count * 3)
+    const colors = new Float32Array(count * 3)
+    const sizes = new Float32Array(count)
+    const colIce = new THREE.Color('#9fb5f8')
+    const colDust = new THREE.Color('#d2c0ea')
+    const colSlate = new THREE.Color('#6c7cb8')
+    const tmp = new THREE.Color()
+
+    for (let i = 0; i < count; i++) {
+      const ang = seededValue(i, 401) * Math.PI * 2
+      const bandPick = seededValue(i, 409)
+      // Cluster icy grains primarily inside denser B-ring and Encke-bounded A-ring, keeping Cassini gap clean
+      let r
+      if (bandPick < 0.58) {
+        r = 3.44 + (bandPick / 0.58) * 0.68
+      } else {
+        r = 4.34 + ((bandPick - 0.58) / 0.42) * 0.54
+        if (Math.abs(r - 4.66) < 0.04) r += 0.05
+      }
+      const dz = (seededValue(i, 419) - 0.5) * 0.09
+      positions[i * 3] = Math.cos(ang) * r
+      positions[i * 3 + 1] = Math.sin(ang) * r
+      positions[i * 3 + 2] = dz
+
+      const cMix = seededValue(i, 421)
+      if (cMix < 0.55) {
+        tmp.copy(colIce).lerp(colDust, cMix / 0.55)
+      } else {
+        tmp.copy(colSlate).lerp(colIce, (cMix - 0.55) / 0.45)
+      }
+      colors[i * 3] = tmp.r
+      colors[i * 3 + 1] = tmp.g
+      colors[i * 3 + 2] = tmp.b
+      sizes[i] = 0.8 + seededValue(i, 431) * 1.15
+    }
+
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+    geo.setAttribute('aColor', new THREE.BufferAttribute(colors, 3))
+    geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1))
+    return geo
+  }, [isMobile, reducedMotion])
+
+  const ringParticleUniforms = useMemo(
+    () => ({
+      uPlanetCenter: { value: new THREE.Vector3(-10.6, 3.85, -21.5) },
+      uPlanetRadius: { value: isMobile ? 2.65 * 0.6 : 2.65 },
+      uPixelRatio: { value: dpr },
+    }),
+    [isMobile, dpr],
+  )
+
+  const { bgRibbon1Geo, bgRibbon2Geo } = useMemo(() => {
+    const curve1 = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-17.8, 6.2, -16.8),
+      new THREE.Vector3(-11.4, 4.3, -14.6),
+      new THREE.Vector3(-5.8, 1.9, -13.9),
+      new THREE.Vector3(-1.2, 0.2, -15.6),
+    ])
+    const curve2 = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(1.6, -1.6, -15.6),
+      new THREE.Vector3(6.6, -3.2, -14.3),
+      new THREE.Vector3(12.2, -4.6, -14.9),
+      new THREE.Vector3(17.8, -5.9, -17.0),
+    ])
+    return {
+      bgRibbon1Geo: new THREE.TubeGeometry(curve1, 56, 0.028, 6, false),
+      bgRibbon2Geo: new THREE.TubeGeometry(curve2, 56, 0.022, 6, false),
+    }
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      ringParticlesGeo.dispose()
+      bgRibbon1Geo.dispose()
+      bgRibbon2Geo.dispose()
+    }
+  }, [ringParticlesGeo, bgRibbon1Geo, bgRibbon2Geo])
+
+  const bgRibbon1Uniforms = useMemo(
+    () => ({
+      uColorA: { value: new THREE.Color('#6f8bff') },
+      uColorB: { value: new THREE.Color('#e08ec4') },
+      uTime: { value: 0 },
+      uIntensity: { value: 0.22 },
+    }),
+    [],
+  )
+
+  const bgRibbon2Uniforms = useMemo(
+    () => ({
+      uColorA: { value: new THREE.Color('#7f74e8') },
+      uColorB: { value: new THREE.Color('#e292b8') },
+      uTime: { value: 0 },
+      uIntensity: { value: 0.19 },
+    }),
+    [],
+  )
+
   useFrame((state, delta) => {
+    if (typeof document !== 'undefined' && document.hidden) return
     const safeDelta = Math.min(delta, 0.05)
-    const tNow = state.clock.elapsedTime
     const p = isMemories ? memoriesScrollRef?.current?.progress ?? 0 : 0
     const timeline = isMemories ? getChapterTimelineState(p) : null
     const finale = timeline ? Math.max(timeline.heartFormationWeight * 0.65, timeline.finaleWeight) : 0
+    const finaleSettle = isMemories ? Math.min(1, Math.max(0, (p - 0.94) / 0.06)) : 0
     const focusCalm = timeline ? timeline.focusCalm : 0
-    const calmFactor = hasSelection ? 0.35 : Math.max(0.45, 1.0 - focusCalm * 0.42)
+    const isLetter = phase === 'letter'
+    const calmFactor = hasSelection
+      ? 0.25
+      : isLetter
+        ? 0.36
+        : Math.max(0.34, (1.0 - focusCalm * 0.56) * (1.0 - finaleSettle * 0.52))
+    calmedTimeRef.current += safeDelta * calmFactor
+    const tCalm = calmedTimeRef.current
 
     if (!reducedMotion) {
-      if (distantMatRef.current) distantMatRef.current.uniforms.uTime.value = tNow
-      if (midStarMatRef.current) {
-        midStarMatRef.current.uniforms.uTime.value = tNow * calmFactor + tNow * (1 - calmFactor) * 0.4
-      }
-      if (dustMatRef.current) dustMatRef.current.uniforms.uTime.value = tNow
-      if (farNebulaMatRef.current) farNebulaMatRef.current.uniforms.uTime.value = tNow
-      if (midNebulaMatRef.current) midNebulaMatRef.current.uniforms.uTime.value = tNow
-      if (nearWispMatRef.current) nearWispMatRef.current.uniforms.uTime.value = tNow
-      if (gasGiantMatRef.current) gasGiantMatRef.current.uniforms.uTime.value = tNow
+      if (distantMatRef.current) distantMatRef.current.uniforms.uTime.value = tCalm
+      if (midStarMatRef.current) midStarMatRef.current.uniforms.uTime.value = tCalm
+      if (dustMatRef.current) dustMatRef.current.uniforms.uTime.value = tCalm
+      if (farNebulaMatRef.current) farNebulaMatRef.current.uniforms.uTime.value = tCalm
+      if (midNebulaMatRef.current) midNebulaMatRef.current.uniforms.uTime.value = tCalm
+      if (nearWispMatRef.current) nearWispMatRef.current.uniforms.uTime.value = tCalm
+      if (gasGiantMatRef.current) gasGiantMatRef.current.uniforms.uTime.value = tCalm
 
       if (distantGroupRef.current) {
-        distantGroupRef.current.rotation.y += safeDelta * 0.003 * calmFactor
+        distantGroupRef.current.rotation.y += safeDelta * 0.0024 * calmFactor
       }
       if (midStarGroupRef.current) {
-        midStarGroupRef.current.rotation.y += safeDelta * 0.007 * calmFactor
+        midStarGroupRef.current.rotation.y += safeDelta * 0.0055 * calmFactor
       }
       if (gasGiantMeshRef.current) {
-        gasGiantMeshRef.current.rotation.y += safeDelta * 0.014
+        gasGiantMeshRef.current.rotation.y += safeDelta * 0.011 * calmFactor
       }
       if (darkMoonMeshRef.current) {
-        darkMoonMeshRef.current.rotation.y -= safeDelta * 0.011
+        darkMoonMeshRef.current.rotation.y -= safeDelta * 0.009 * calmFactor
       }
     }
 
-    // Layered reversible parallax keyed continuously to GSAP ScrollTrigger progress (distant < mid < foreground)
+    // Multi-layered depth-stratified parallax driven directly by real 3D camera travel + scroll progress
     const dAmp = isMobile ? 0.52 : 1.0
-    const bgDamp = reducedMotion ? 24 : 9.0
+    const bgDamp = reducedMotion ? 24 : 13.5
+    const camTravelX = isMemories ? state.camera.position.x : 0
+    const camTravelY = isMemories ? state.camera.position.y - 0.24 : 0
+    const camTravelZ = isMemories ? state.camera.position.z - bgLayout.cameraDistance : 0
+
     if (distantGroupRef.current) {
-      const targetY = isMemories ? (p - 0.5) * 0.24 * dAmp : 0
+      const targetX = isMemories ? camTravelX * 0.04 : 0
+      const targetY = isMemories ? (p - 0.5) * 0.16 * dAmp + camTravelY * 0.04 : 0
+      distantGroupRef.current.position.x = THREE.MathUtils.damp(distantGroupRef.current.position.x, targetX, bgDamp, safeDelta)
       distantGroupRef.current.position.y = THREE.MathUtils.damp(
         distantGroupRef.current.position.y,
         targetY,
@@ -987,8 +1385,10 @@ export default function GalaxyBackgroundEngine({
     }
 
     if (midStarGroupRef.current) {
-      const targetY = isMemories ? (p - 0.5) * 1.1 * dAmp : 0
-      const targetZ = isMemories ? p * 0.88 * dAmp : 0
+      const targetX = isMemories ? -camTravelX * 0.14 : 0
+      const targetY = isMemories ? (p - 0.5) * 0.95 * dAmp - camTravelY * 0.12 : 0
+      const targetZ = isMemories ? p * 0.85 * dAmp : 0
+      midStarGroupRef.current.position.x = THREE.MathUtils.damp(midStarGroupRef.current.position.x, targetX, bgDamp, safeDelta)
       midStarGroupRef.current.position.y = THREE.MathUtils.damp(
         midStarGroupRef.current.position.y,
         targetY,
@@ -1006,9 +1406,9 @@ export default function GalaxyBackgroundEngine({
     if (dustGroupRef.current) {
       const ptrX = isMemories && !isMobile && !reducedMotion ? pointerParallaxRef.current.x * 0.28 : 0
       const ptrY = isMemories && !isMobile && !reducedMotion ? -pointerParallaxRef.current.y * 0.2 : 0
-      const targetX = (isMemories ? (p - 0.5) * -1.2 * dAmp : 0) + ptrX
-      const targetY = (isMemories ? (p - 0.5) * 3.2 * dAmp : 0) + ptrY
-      const targetZ = isMemories ? p * 2.25 * dAmp : 0
+      const targetX = (isMemories ? -camTravelX * 0.55 + (p - 0.5) * -0.95 * dAmp : 0) + ptrX
+      const targetY = (isMemories ? -camTravelY * 0.42 + (p - 0.5) * 3.1 * dAmp : 0) + ptrY
+      const targetZ = isMemories ? Math.sin(p * Math.PI) * 2.85 * dAmp : 0
       dustGroupRef.current.position.x = THREE.MathUtils.damp(dustGroupRef.current.position.x, targetX, bgDamp, safeDelta)
       dustGroupRef.current.position.y = THREE.MathUtils.damp(dustGroupRef.current.position.y, targetY, bgDamp, safeDelta)
       dustGroupRef.current.position.z = THREE.MathUtils.damp(dustGroupRef.current.position.z, targetZ, bgDamp, safeDelta)
@@ -1016,7 +1416,7 @@ export default function GalaxyBackgroundEngine({
     if (dustMatRef.current) {
       dustMatRef.current.uniforms.uGlobalAlpha.value = THREE.MathUtils.damp(
         dustMatRef.current.uniforms.uGlobalAlpha.value,
-        isMemories ? (hasSelection ? 0.34 : 0.56 + finale * 0.08) : 0.36,
+        isMemories ? (hasSelection ? 0.34 : 0.56 + finale * 0.08) : isLetter ? 0.22 : 0.36,
         4,
         safeDelta,
       )
@@ -1087,13 +1487,13 @@ export default function GalaxyBackgroundEngine({
       if (farNebulaRef.current) {
         farNebulaRef.current.position.y = THREE.MathUtils.damp(
           farNebulaRef.current.position.y,
-          (p - 0.5) * 0.55 * dAmp,
+          (p - 0.5) * 0.45 * dAmp - camTravelY * 0.08,
           bgDamp,
           safeDelta,
         )
         farNebulaRef.current.position.x = THREE.MathUtils.damp(
           farNebulaRef.current.position.x,
-          (p - 0.5) * -0.4 * dAmp,
+          -camTravelX * 0.08 + (p - 0.5) * -0.25 * dAmp,
           bgDamp,
           safeDelta,
         )
@@ -1104,13 +1504,13 @@ export default function GalaxyBackgroundEngine({
         const ptrNebY = !isMobile && !reducedMotion ? -pointerParallaxRef.current.y * 0.11 : 0
         midNebulaRef.current.position.y = THREE.MathUtils.damp(
           midNebulaRef.current.position.y,
-          (p - 0.5) * 1.45 * dAmp + ptrNebY,
+          (p - 0.5) * 1.45 * dAmp - camTravelY * 0.2 + ptrNebY,
           bgDamp,
           safeDelta,
         )
         midNebulaRef.current.position.x = THREE.MathUtils.damp(
           midNebulaRef.current.position.x,
-          (p - 0.5) * 0.9 * dAmp + ptrNebX,
+          -camTravelX * 0.22 + (p - 0.5) * 0.55 * dAmp + ptrNebX,
           bgDamp,
           safeDelta,
         )
@@ -1121,23 +1521,24 @@ export default function GalaxyBackgroundEngine({
         const ptrNearY = !isMobile && !reducedMotion ? -pointerParallaxRef.current.y * 0.18 : 0
         nearWispRef.current.position.y = THREE.MathUtils.damp(
           nearWispRef.current.position.y,
-          (p - 0.5) * 2.3 * dAmp + ptrNearY,
+          (p - 0.5) * 2.25 * dAmp - camTravelY * 0.35 + ptrNearY,
           bgDamp,
           safeDelta,
         )
         nearWispRef.current.position.x = THREE.MathUtils.damp(
           nearWispRef.current.position.x,
-          (p - 0.5) * -1.35 * dAmp + ptrNearX,
+          -camTravelX * 0.38 + (p - 0.5) * -0.75 * dAmp + ptrNearX,
           bgDamp,
           safeDelta,
         )
       }
 
-      // Parallax drift on distant Gas Giant + sync world position into ring shadow shader
+      // True 3D planet anchors responding subtly to live camera movement, scroll arc & eclipse shadow
       if (gasGiantGroupRef.current) {
-        const gTargetX = gasBasePos[0] + p * 1.95 * dAmp
-        const gTargetY = gasBasePos[1] - p * 1.0 * dAmp
-        const gTargetZ = gasBasePos[2] + p * 1.35
+        const travelArc = Math.sin(p * Math.PI)
+        const gTargetX = gasBasePos[0] - travelArc * 0.45 * dAmp - camTravelX * 0.12
+        const gTargetY = gasBasePos[1] - travelArc * 0.45 * dAmp - camTravelY * 0.1
+        const gTargetZ = gasBasePos[2] + travelArc * 2.15 - camTravelZ * 0.08
         gasGiantGroupRef.current.position.x = THREE.MathUtils.damp(
           gasGiantGroupRef.current.position.x,
           gTargetX,
@@ -1159,28 +1560,85 @@ export default function GalaxyBackgroundEngine({
         if (gasRingMatRef.current) {
           gasRingMatRef.current.uniforms.uPlanetCenter.value.copy(gasGiantGroupRef.current.position)
         }
+        if (crepeRingMatRef.current) {
+          crepeRingMatRef.current.uniforms.uPlanetCenter.value.copy(gasGiantGroupRef.current.position)
+        }
+        if (ringParticleMatRef.current) {
+          ringParticleMatRef.current.uniforms.uPlanetCenter.value.copy(gasGiantGroupRef.current.position)
+        }
+        if (ringParticlesRef.current && !reducedMotion) {
+          ringParticlesRef.current.rotation.z += safeDelta * 0.026
+        }
+        if (gasMoonGroupRef.current) {
+          const orbitTheta = reducedMotion ? 2.25 + p * 1.35 : 2.25 + tCalm * 0.14 + p * 1.35
+          const rx = isMobile ? 4.35 : 5.45
+          const rz = isMobile ? 3.45 : 4.35
+          const mx = Math.cos(orbitTheta) * rx
+          const my = Math.sin(orbitTheta) * 0.92
+          const mz = Math.sin(orbitTheta) * rz
+          gasMoonGroupRef.current.position.set(mx, my, mz)
+          gasMoonGroupRef.current.rotation.y = orbitTheta * 0.6
+
+          // Believable planetary eclipse shadow when the moon passes behind the Gas Giant away from the Sun
+          if (gasMoonMatRef.current) {
+            const sx = 0.66
+            const sy = 0.44
+            const sz = 0.61
+            const lenS = Math.hypot(sx, sy, sz)
+            const nsx = sx / lenS
+            const nsy = sy / lenS
+            const nsz = sz / lenS
+            const proj = mx * nsx + my * nsy + mz * nsz
+            let shadowDim = 0
+            if (proj < 0) {
+              const px = mx - nsx * proj
+              const py = my - nsy * proj
+              const pz = mz - nsz * proj
+              const perp = Math.hypot(px, py, pz)
+              shadowDim = (1 - THREE.MathUtils.smoothstep(perp, 2.25, 2.95)) * 0.78
+            }
+            gasMoonMatRef.current.uniforms.uFinale.value = dampedFinale
+            gasMoonMatRef.current.uniforms.uShadowDim.value = THREE.MathUtils.damp(
+              gasMoonMatRef.current.uniforms.uShadowDim.value,
+              shadowDim,
+              6,
+              safeDelta,
+            )
+          }
+        }
+      }
+
+      const ribbonIntensity = (0.16 + dampedFinale * 0.14) * (hasSelection ? 0.55 : 1.0)
+      if (bgRibbon1MatRef.current) {
+        bgRibbon1MatRef.current.uniforms.uTime.value = tCalm
+        bgRibbon1MatRef.current.uniforms.uIntensity.value = ribbonIntensity * 1.15
+      }
+      if (bgRibbon2MatRef.current) {
+        bgRibbon2MatRef.current.uniforms.uTime.value = tCalm
+        bgRibbon2MatRef.current.uniforms.uIntensity.value = ribbonIntensity
       }
 
       if (darkMoonGroupRef.current) {
-        const mTargetX = moonBasePos[0] - p * 1.45 * dAmp
-        const mTargetY = moonBasePos[1] + p * 1.0 * dAmp
-        const mTargetZ = moonBasePos[2] + p * 0.9
+        const travelArc = Math.sin(p * Math.PI)
+        const mTargetX = moonBasePos[0] + travelArc * 0.35 * dAmp - camTravelX * 0.16
+        const mTargetY = moonBasePos[1] + travelArc * 0.55 * dAmp - camTravelY * 0.14
+        const mTargetZ = moonBasePos[2] + travelArc * 1.45 - camTravelZ * 0.08
         darkMoonGroupRef.current.position.x = THREE.MathUtils.damp(
           darkMoonGroupRef.current.position.x,
           mTargetX,
-          3.5,
+          bgDamp,
           safeDelta,
         )
         darkMoonGroupRef.current.position.y = THREE.MathUtils.damp(
           darkMoonGroupRef.current.position.y,
           mTargetY,
-          3.5,
+          bgDamp,
           safeDelta,
         )
         darkMoonGroupRef.current.position.z = THREE.MathUtils.damp(
           darkMoonGroupRef.current.position.z,
           mTargetZ,
-          3.5,
+          bgDamp,
           safeDelta,
         )
       }
@@ -1196,8 +1654,8 @@ export default function GalaxyBackgroundEngine({
           ss.lastFinaleBurst = false
         }
 
-        const updateStreak = (mesh, s, startPos, deltaPos, interval) => {
-          if (!mesh) return
+        const updateStreak = (group, trailMat, headMat, s, startPos, deltaPos, interval) => {
+          if (!group) return
           if (!s.active) {
             s.timer -= safeDelta
             if (s.timer <= 0) {
@@ -1205,27 +1663,45 @@ export default function GalaxyBackgroundEngine({
               s.progress = 0
               s.timer = interval
             }
-            mesh.visible = false
+            group.visible = false
           } else {
             s.progress += safeDelta * 0.92
             if (s.progress >= 1) {
               s.active = false
-              mesh.visible = false
+              group.visible = false
             } else {
-              mesh.visible = true
+              group.visible = true
               const k = s.progress
-              mesh.position.set(
+              group.position.set(
                 startPos[0] + k * deltaPos[0],
-                startPos[1] + k * deltaPos[1],
+                startPos[1] + k * deltaPos[1] + Math.sin(k * Math.PI) * 0.24,
                 startPos[2],
               )
-              mesh.material.opacity = Math.sin(k * Math.PI) * (hasSelection ? 0.3 : 0.48)
+              const alpha = Math.sin(k * Math.PI) * (hasSelection ? 0.34 : 0.54)
+              if (trailMat) trailMat.opacity = alpha
+              if (headMat) headMat.opacity = Math.min(0.92, alpha * 1.55)
             }
           }
         }
 
-        updateStreak(shooting1Ref.current, ss.s1, [-9.5, 4.9, -12.5], [14.5, -2.5], 16.0)
-        updateStreak(shooting2Ref.current, ss.s2, [9.2, 4.5, -14.2], [-13.8, -2.2], 24.0)
+        updateStreak(
+          shooting1Ref.current,
+          shootTrail1MatRef.current,
+          shootHead1MatRef.current,
+          ss.s1,
+          [-9.5, 4.9, -12.5],
+          [14.5, -2.5],
+          16.0,
+        )
+        updateStreak(
+          shooting2Ref.current,
+          shootTrail2MatRef.current,
+          shootHead2MatRef.current,
+          ss.s2,
+          [9.2, 4.5, -14.2],
+          [-13.8, -2.2],
+          24.0,
+        )
       }
     }
   })
@@ -1283,8 +1759,8 @@ export default function GalaxyBackgroundEngine({
       {/* Memories Multi-Depth Nebulae, Peripheral Planets, & Occasional Shooting Stars */}
       {isMemories ? (
         <group>
-          {/* Multiscale irregular canvas-noise nebula fallback */}
-          {fallbackNebulaTex ? (
+          {/* Multiscale irregular canvas-noise nebula fallback when DataTexture is unavailable */}
+          {!noiseLUT && fallbackNebulaTex ? (
             <mesh position={[0, 0, -31]} frustumCulled={false}>
               <planeGeometry args={[98, 60]} />
               <meshBasicMaterial
@@ -1297,7 +1773,7 @@ export default function GalaxyBackgroundEngine({
           ) : null}
 
           {/* Nebula Depth 1: Far deep indigo clouds & dark dust lanes (normal alpha blend) */}
-          <mesh ref={farNebulaRef} position={[0, 0, -28]} frustumCulled={false}>
+          <mesh ref={farNebulaRef} position={[0, 0, -28]} rotation={[0.02, -0.02, -0.04]} frustumCulled={false}>
             <planeGeometry args={[94, 58]} />
             <shaderMaterial
               ref={farNebulaMatRef}
@@ -1316,7 +1792,7 @@ export default function GalaxyBackgroundEngine({
           </mesh>
 
           {/* Nebula Depth 2: Asymmetric cobalt, muted purple & magenta emission regions */}
-          <mesh ref={midNebulaRef} position={[0, 0.2, -18.5]} frustumCulled={false}>
+          <mesh ref={midNebulaRef} position={[0, 0.2, -18.5]} rotation={[-0.03, 0.04, 0.06]} frustumCulled={false}>
             <planeGeometry args={[68, 42]} />
             <shaderMaterial
               ref={midNebulaMatRef}
@@ -1335,7 +1811,7 @@ export default function GalaxyBackgroundEngine({
           </mesh>
 
           {/* Nebula Depth 3: Closer ionized lavender-pink cloud filaments for strong parallax */}
-          <mesh ref={nearWispRef} position={[0, 0.1, -11.5]} frustumCulled={false}>
+          <mesh ref={nearWispRef} position={[0, 0.1, -11.5]} rotation={[0.04, -0.05, -0.08]} frustumCulled={false}>
             <planeGeometry args={[46, 30]} />
             <shaderMaterial
               ref={nearWispMatRef}
@@ -1354,7 +1830,33 @@ export default function GalaxyBackgroundEngine({
             />
           </mesh>
 
-          {/* Planet A: Distant Gas Giant with broad atmospheric belts, limb darkening, & shadowed ring */}
+          {/* Curved deep-background cosmic light ribbons (outside card/title lanes) */}
+          <mesh geometry={bgRibbon1Geo} raycast={() => null} frustumCulled={false}>
+            <shaderMaterial
+              ref={bgRibbon1MatRef}
+              uniforms={bgRibbon1Uniforms}
+              vertexShader={COSMIC_ARC_VERTEX}
+              fragmentShader={COSMIC_ARC_FRAGMENT}
+              transparent
+              depthWrite={false}
+              toneMapped={false}
+              blending={THREE.AdditiveBlending}
+            />
+          </mesh>
+          <mesh geometry={bgRibbon2Geo} raycast={() => null} frustumCulled={false}>
+            <shaderMaterial
+              ref={bgRibbon2MatRef}
+              uniforms={bgRibbon2Uniforms}
+              vertexShader={COSMIC_ARC_VERTEX}
+              fragmentShader={COSMIC_ARC_FRAGMENT}
+              transparent
+              depthWrite={false}
+              toneMapped={false}
+              blending={THREE.AdditiveBlending}
+            />
+          </mesh>
+
+          {/* Planet A: Distant Gas Giant with broad atmospheric belts, limb halo, layered 3D rings & orbiting moon */}
           <group ref={gasGiantGroupRef} position={gasBasePos} scale={isMobile ? 0.6 : 1}>
             <mesh ref={gasGiantMeshRef}>
               <sphereGeometry args={[2.65, 48, 36]} />
@@ -1365,21 +1867,86 @@ export default function GalaxyBackgroundEngine({
                 fragmentShader={GAS_GIANT_FRAGMENT}
               />
             </mesh>
-            <mesh rotation={[1.24, 0.36, -0.24]}>
-              <ringGeometry args={[3.35, 4.9, 84]} />
+            <mesh scale={1.024}>
+              <sphereGeometry args={[2.65, 36, 26]} />
               <shaderMaterial
-                ref={gasRingMatRef}
-                uniforms={gasRingUniforms}
-                vertexShader={GAS_RING_VERTEX_SHADER}
-                fragmentShader={GAS_RING_FRAGMENT_SHADER}
+                uniforms={gasHaloUniforms}
+                vertexShader={ATMOSPHERE_RIM_VERTEX}
+                fragmentShader={ATMOSPHERE_RIM_FRAGMENT}
                 transparent
-                side={THREE.DoubleSide}
                 depthWrite={false}
+                blending={THREE.AdditiveBlending}
               />
             </mesh>
+            <group rotation={[1.24, 0.36, -0.24]}>
+              {/* Main layered Cassini/Encke A & B rings */}
+              <mesh>
+                <ringGeometry args={[3.35, 4.92, 84]} />
+                <shaderMaterial
+                  ref={gasRingMatRef}
+                  uniforms={gasRingUniforms}
+                  vertexShader={GAS_RING_VERTEX_SHADER}
+                  fragmentShader={GAS_RING_FRAGMENT_SHADER}
+                  transparent
+                  side={THREE.DoubleSide}
+                  depthWrite={false}
+                />
+              </mesh>
+              {/* Translucent slightly tilted inner Crepe C-ring */}
+              <mesh position={[0, 0, 0.035]} rotation={[0.02, -0.015, 0]}>
+                <ringGeometry args={[2.86, 3.38, 72]} />
+                <shaderMaterial
+                  ref={crepeRingMatRef}
+                  uniforms={crepeRingUniforms}
+                  vertexShader={GAS_RING_VERTEX_SHADER}
+                  fragmentShader={CREPE_RING_FRAGMENT_SHADER}
+                  transparent
+                  side={THREE.DoubleSide}
+                  depthWrite={false}
+                />
+              </mesh>
+              {/* 3D icy ringlet dust grains distributed across the disk thickness */}
+              {!reducedMotion ? (
+                <points ref={ringParticlesRef} geometry={ringParticlesGeo} raycast={() => null}>
+                  <shaderMaterial
+                    ref={ringParticleMatRef}
+                    uniforms={ringParticleUniforms}
+                    vertexShader={RING_PARTICLE_VERTEX_SHADER}
+                    fragmentShader={RING_PARTICLE_FRAGMENT_SHADER}
+                    transparent
+                    depthWrite={false}
+                    toneMapped={false}
+                  />
+                </points>
+              ) : null}
+            </group>
+
+            {/* Small cratered moon smoothly orbiting the Gas Giant */}
+            <group ref={gasMoonGroupRef}>
+              <mesh>
+                <sphereGeometry args={[0.34, 26, 20]} />
+                <shaderMaterial
+                  ref={gasMoonMatRef}
+                  uniforms={gasMoonUniforms}
+                  vertexShader={PLANET_VERTEX_SHADER}
+                  fragmentShader={DARK_MOON_FRAGMENT}
+                />
+              </mesh>
+              <mesh scale={1.07}>
+                <sphereGeometry args={[0.34, 20, 14]} />
+                <shaderMaterial
+                  uniforms={gasMoonHaloUniforms}
+                  vertexShader={ATMOSPHERE_RIM_VERTEX}
+                  fragmentShader={ATMOSPHERE_RIM_FRAGMENT}
+                  transparent
+                  depthWrite={false}
+                  blending={THREE.AdditiveBlending}
+                />
+              </mesh>
+            </group>
           </group>
 
-          {/* Planet B: Smaller dark cratered world on opposite deep periphery */}
+          {/* Planet B: Smaller dark cratered world with faint lunar rim atmosphere */}
           <group ref={darkMoonGroupRef} position={moonBasePos} scale={isMobile ? 0.7 : 1}>
             <mesh ref={darkMoonMeshRef}>
               <sphereGeometry args={[0.92, 34, 26]} />
@@ -1390,35 +1957,88 @@ export default function GalaxyBackgroundEngine({
                 fragmentShader={DARK_MOON_FRAGMENT}
               />
             </mesh>
+            <mesh scale={1.04}>
+              <sphereGeometry args={[0.92, 24, 18]} />
+              <shaderMaterial
+                uniforms={darkMoonHaloUniforms}
+                vertexShader={ATMOSPHERE_RIM_VERTEX}
+                fragmentShader={ATMOSPHERE_RIM_FRAGMENT}
+                transparent
+                depthWrite={false}
+                blending={THREE.AdditiveBlending}
+              />
+            </mesh>
           </group>
 
-          {/* Occasional upper-periphery shooting stars */}
+          {/* Occasional upper-periphery shooting meteors with head flare */}
           {!reducedMotion && shootingTrailTex ? (
             <>
-              <mesh ref={shooting1Ref} rotation={[0, 0, -0.17]} visible={false}>
-                <planeGeometry args={[1.95, 0.032]} />
-                <meshBasicMaterial
-                  map={shootingTrailTex}
-                  color="#E8ECFF"
-                  transparent
-                  opacity={0}
-                  depthWrite={false}
-                  blending={THREE.AdditiveBlending}
-                />
-              </mesh>
-              <mesh ref={shooting2Ref} rotation={[0, 0, Math.PI + 0.16]} visible={false}>
-                <planeGeometry args={[1.7, 0.028]} />
-                <meshBasicMaterial
-                  map={shootingTrailTex}
-                  color="#FFE0BF"
-                  transparent
-                  opacity={0}
-                  depthWrite={false}
-                  blending={THREE.AdditiveBlending}
-                />
-              </mesh>
+              <group ref={shooting1Ref} rotation={[0, 0, -0.17]} visible={false}>
+                <mesh>
+                  <planeGeometry args={[1.95, 0.032]} />
+                  <meshBasicMaterial
+                    ref={shootTrail1MatRef}
+                    map={shootingTrailTex}
+                    color="#E8ECFF"
+                    transparent
+                    opacity={0}
+                    depthWrite={false}
+                    blending={THREE.AdditiveBlending}
+                  />
+                </mesh>
+                <mesh position={[0.96, 0, 0.01]}>
+                  <circleGeometry args={[0.044, 12]} />
+                  <meshBasicMaterial
+                    ref={shootHead1MatRef}
+                    color="#FFF6EC"
+                    transparent
+                    opacity={0}
+                    depthWrite={false}
+                    toneMapped={false}
+                    blending={THREE.AdditiveBlending}
+                  />
+                </mesh>
+              </group>
+              <group ref={shooting2Ref} rotation={[0, 0, Math.PI + 0.16]} visible={false}>
+                <mesh>
+                  <planeGeometry args={[1.7, 0.028]} />
+                  <meshBasicMaterial
+                    ref={shootTrail2MatRef}
+                    map={shootingTrailTex}
+                    color="#FFE0BF"
+                    transparent
+                    opacity={0}
+                    depthWrite={false}
+                    blending={THREE.AdditiveBlending}
+                  />
+                </mesh>
+                <mesh position={[0.84, 0, 0.01]}>
+                  <circleGeometry args={[0.038, 12]} />
+                  <meshBasicMaterial
+                    ref={shootHead2MatRef}
+                    color="#FFF1DF"
+                    transparent
+                    opacity={0}
+                    depthWrite={false}
+                    toneMapped={false}
+                    blending={THREE.AdditiveBlending}
+                  />
+                </mesh>
+              </group>
             </>
           ) : null}
+
+          {/* Irregular cratered asteroid belt, distant moons & bounded 3D comets */}
+          <AsteroidBeltAndMoons
+            isMemories={isMemories}
+            memoriesScrollRef={memoriesScrollRef}
+            reducedMotion={reducedMotion}
+          />
+          <CosmicComets
+            isMemories={isMemories}
+            memoriesScrollRef={memoriesScrollRef}
+            reducedMotion={reducedMotion}
+          />
         </group>
       ) : null}
     </group>

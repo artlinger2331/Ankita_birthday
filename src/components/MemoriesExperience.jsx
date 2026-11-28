@@ -1,12 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import gsap from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import Lenis from 'lenis'
 import {
+  CELESTIAL_CRYSTALS,
   DISCOVERY_STARS,
   MEMORY_CATEGORIES,
   MEMORIES,
+  ROSE_DISCOVERY,
+  getDisplayMemoryText,
+  getDisplayStarMessage,
 } from '../data/memories.js'
 import {
   CHAPTER_LABEL_STOPS,
@@ -18,7 +22,7 @@ import {
 } from '../utils/memoriesTimeline.js'
 
 gsap.registerPlugin(ScrollTrigger)
-// Lenis handles all scroll smoothing — disable GSAP lag-smoothing to prevent double-damp
+// Prevent slow WebGL software frames from stalling scrubbed scroll interpolation
 gsap.ticker.lagSmoothing(0)
 
 const EASE_OUT_CINEMATIC = [0.22, 1, 0.36, 1]
@@ -35,6 +39,7 @@ export default function MemoriesExperience({
   selectedFlipped,
   activeDiscovery,
   discoveredStarIds,
+  memoriesScrollRef,
   orbitZoomEnabled,
   reducedMotion,
   onMemoriesScroll,
@@ -78,20 +83,154 @@ export default function MemoriesExperience({
   const scrollCueRef = useRef(null)
   const heroBottomRef = useRef(null)
   const panelDockRef = useRef(null)
+  const panelCopyRef = useRef(null)
   const finaleFooterRef = useRef(null)
-  const devDebugRef = useRef(null)
 
   const scrollTriggerRef = useRef(null)
   const masterTlRef = useRef(null)
+  const lenisRef = useRef(null)
   const cancelScrollAnimRef = useRef(null)
   const lastSpotlightBurstRef = useRef(null)
   const heartBurstFiredRef = useRef(false)
   const lastNavHeightRef = useRef(0)
+  const latestTimelineStateRef = useRef(getChapterTimelineState(0))
   const selectedMemoryRef = useRef(selectedMemory)
+  const selectionScrollTopRef = useRef(0)
+  const onCloseMemoryRef = useRef(onCloseMemory)
+  const activeDiscoveryRef = useRef(activeDiscovery)
+  const discoveryScrollTopRef = useRef(0)
+  const onCloseDiscoveryRef = useRef(onCloseDiscovery)
+  const discoveryToastRef = useRef(null)
+
+  useLayoutEffect(() => {
+    const st = latestTimelineStateRef.current
+    if (panelCopyRef.current && st) {
+      panelCopyRef.current.style.opacity = st.panelSlot.copyOpacity.toFixed(4)
+      panelCopyRef.current.style.transform = `translate3d(0, ${st.panelSlot.copyOffsetY.toFixed(2)}px, 0)`
+    }
+  }, [panelInfo.visible, panelInfo.memoryId])
 
   useEffect(() => {
+    const prevId = selectedMemoryRef.current?.id ?? null
+    const nextId = selectedMemory?.id ?? null
     selectedMemoryRef.current = selectedMemory
+    if (nextId && nextId !== prevId && typeof window !== 'undefined') {
+      selectionScrollTopRef.current = window.scrollY || document.documentElement.scrollTop || 0
+    }
   }, [selectedMemory])
+
+  useEffect(() => {
+    onCloseMemoryRef.current = onCloseMemory
+  }, [onCloseMemory])
+
+  useLayoutEffect(() => {
+    const prevId = activeDiscoveryRef.current?.id ?? null
+    const nextId = activeDiscovery?.id ?? null
+    activeDiscoveryRef.current = activeDiscovery
+    if (nextId && nextId !== prevId && typeof window !== 'undefined') {
+      const recordedOrigin = memoriesScrollRef?.current?.discoveryOriginScrollY
+      discoveryScrollTopRef.current =
+        typeof recordedOrigin === 'number'
+          ? recordedOrigin
+          : window.scrollY || document.documentElement.scrollTop || 0
+    }
+    if (!nextId && memoriesScrollRef?.current) {
+      memoriesScrollRef.current.activeDiscoveryScreen = null
+      memoriesScrollRef.current.discoveryOriginScrollY = null
+    }
+    if (!nextId && typeof document !== 'undefined' && document.activeElement?.closest?.('.cosmic-kbd-dock')) {
+      document.activeElement.blur()
+    }
+  }, [activeDiscovery, memoriesScrollRef])
+
+  useEffect(() => {
+    onCloseDiscoveryRef.current = onCloseDiscovery
+  }, [onCloseDiscovery])
+
+  // Position floating Rose & Crystal discovery notes cleanly beside their 3D world anchor
+  // and end interaction cleanly if user scrolls significantly away
+  useEffect(() => {
+    if (!activeDiscovery || typeof window === 'undefined') return undefined
+
+    const onScrollDismiss = () => {
+      const y = window.scrollY || document.documentElement.scrollTop || 0
+      const originY =
+        typeof memoriesScrollRef?.current?.discoveryOriginScrollY === 'number'
+          ? memoriesScrollRef.current.discoveryOriginScrollY
+          : discoveryScrollTopRef.current
+      if (Math.abs(y - originY) > 150) {
+        discoveryScrollTopRef.current = y
+        onCloseDiscoveryRef.current?.()
+      }
+    }
+    onScrollDismiss()
+    window.addEventListener('scroll', onScrollDismiss, { passive: true })
+    const scrollPollId = window.setInterval(onScrollDismiss, 120)
+
+    const isSpatialKeepsake =
+      activeDiscovery.kind === 'rose' || activeDiscovery.kind === 'crystal'
+    if (!isSpatialKeepsake) {
+      if (discoveryToastRef.current) {
+        discoveryToastRef.current.style.left = ''
+        discoveryToastRef.current.style.top = ''
+        discoveryToastRef.current.style.bottom = ''
+      }
+      return () => {
+        window.clearInterval(scrollPollId)
+        window.removeEventListener('scroll', onScrollDismiss)
+      }
+    }
+
+    let rafId = 0
+    const syncPosition = () => {
+      const toastEl = discoveryToastRef.current
+      const screen = memoriesScrollRef?.current?.activeDiscoveryScreen
+      if (toastEl && screen && screen.visible && screen.id === activeDiscovery.id) {
+        const vw = window.innerWidth
+        const vh = window.innerHeight
+        const navH = lastNavHeightRef.current || 64
+        const rect = toastEl.getBoundingClientRect()
+        const w = Math.max(190, rect.width || Math.min(vw - 24, 280))
+        const h = Math.max(72, rect.height || 104)
+        const px = screen.nx * vw
+        const py = screen.ny * vh
+
+        let rawLeft
+        let rawTop
+        if (screen.ny < 0.48) {
+          // Upper crystals: tuck cleanly beneath crystal toward outer edge (clear of centered headline & wing cards)
+          rawLeft = screen.nx < 0.5 ? px - w * 0.65 : px - w + 28
+          rawTop = py + 34
+        } else if (activeDiscovery.kind === 'rose') {
+          // Cosmic Rose (lower-right): tuck gracefully beneath flower & stem clear of photos & footer
+          rawLeft = vw < 640 ? vw - w - 12 : px - w * 0.62
+          rawTop = vw < 640 ? py - h - 42 : py + 58
+        } else {
+          // Lower-left crystal: place beside/above outer edge without blocking wing photos
+          rawLeft = vw < 640 ? 12 : px - 12
+          rawTop = vw < 640 ? py - h - 42 : py + 44
+        }
+
+        const clampedLeft = Math.max(12, Math.min(vw - w - 12, rawLeft))
+        const clampedTop = Math.max(navH + 12, Math.min(vh - h - 18, rawTop))
+        toastEl.style.left = `${Math.round(clampedLeft)}px`
+        toastEl.style.top = `${Math.round(clampedTop)}px`
+        toastEl.style.bottom = 'auto'
+      } else if (toastEl) {
+        toastEl.style.left = ''
+        toastEl.style.top = ''
+        toastEl.style.bottom = ''
+      }
+      rafId = window.requestAnimationFrame(syncPosition)
+    }
+
+    rafId = window.requestAnimationFrame(syncPosition)
+    return () => {
+      window.clearInterval(scrollPollId)
+      window.removeEventListener('scroll', onScrollDismiss)
+      if (rafId) window.cancelAnimationFrame(rafId)
+    }
+  }, [activeDiscovery, memoriesScrollRef])
 
   const momentMemories = useMemo(
     () => LITTLE_MOMENTS_SEQUENCE.map((id) => MEMORIES.find((m) => m.id === id)).filter(Boolean),
@@ -124,6 +263,18 @@ export default function MemoriesExperience({
     () => (panelInfo.memoryId ? MEMORIES.find((m) => m.id === panelInfo.memoryId) ?? null : null),
     [panelInfo.memoryId],
   )
+  const displayPanelText = useMemo(
+    () => getDisplayMemoryText(activePanelMemory),
+    [activePanelMemory],
+  )
+  const displaySelectedText = useMemo(
+    () => getDisplayMemoryText(selectedMemory),
+    [selectedMemory],
+  )
+  const displayDiscoveryMessage = useMemo(
+    () => getDisplayStarMessage(activeDiscovery),
+    [activeDiscovery],
+  )
 
   const activeStepMemories = useMemo(() => {
     if (panelInfo.group === 'moments') return momentMemories
@@ -136,7 +287,24 @@ export default function MemoriesExperience({
   const applyTimelineProgress = useCallback(
     (rawProgress, scrollTop) => {
       const state = getChapterTimelineState(rawProgress)
+      latestTimelineStateRef.current = state
       onMemoriesScroll(state.progress, scrollTop, null, state.spotlightId)
+
+      if (
+        selectedMemoryRef.current &&
+        Math.abs(scrollTop - selectionScrollTopRef.current) > 125
+      ) {
+        selectionScrollTopRef.current = scrollTop
+        onCloseMemoryRef.current?.()
+      }
+
+      if (
+        activeDiscoveryRef.current &&
+        Math.abs(scrollTop - discoveryScrollTopRef.current) > 160
+      ) {
+        discoveryScrollTopRef.current = scrollTop
+        onCloseDiscoveryRef.current?.()
+      }
 
       if (progressFillRef.current) {
         progressFillRef.current.style.transform = `scaleX(${state.progress.toFixed(4)})`
@@ -160,15 +328,14 @@ export default function MemoriesExperience({
         panelDockRef.current.style.transform = `translate3d(0, ${state.panelSlot.yOffset.toFixed(2)}px, 0)`
         panelDockRef.current.style.pointerEvents = state.panelSlot.opacity > 0.12 ? 'auto' : 'none'
       }
+      if (panelCopyRef.current) {
+        panelCopyRef.current.style.opacity = state.panelSlot.copyOpacity.toFixed(4)
+        panelCopyRef.current.style.transform = `translate3d(0, ${state.panelSlot.copyOffsetY.toFixed(2)}px, 0)`
+      }
       if (finaleFooterRef.current) {
         finaleFooterRef.current.style.opacity = state.finaleFooterOpacity.toFixed(4)
         finaleFooterRef.current.style.transform = `translate3d(0, ${state.finaleFooterY.toFixed(2)}px, 0)`
         finaleFooterRef.current.style.pointerEvents = state.finaleFooterOpacity > 0.2 ? 'auto' : 'none'
-      }
-      if (TEMP_DEV_SCROLL_DEBUG && devDebugRef.current) {
-        const cam = window.__galaxyCamPos || []
-        const camStr = cam.length === 3 ? cam.map((n) => Number(n).toFixed(2)).join(',') : '-'
-        devDebugRef.current.textContent = `p:${(state.progress * 100).toFixed(1)}% | ${state.phaseKey} | ch:${state.activeChapterId} | id:${state.spotlightId || 'none'} | cam:[${camStr}]`
       }
 
       setHasScrolled((prev) => {
@@ -252,6 +419,9 @@ export default function MemoriesExperience({
       ro = new ResizeObserver(syncNavHeight)
       ro.observe(navRef.current)
     }
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      document.fonts.ready.then(syncNavHeight).catch(() => { })
+    }
     window.addEventListener('resize', syncNavHeight, { passive: true })
     return () => {
       if (ro) ro.disconnect()
@@ -259,9 +429,38 @@ export default function MemoriesExperience({
     }
   }, [])
 
-  // Initialize ONE authoritative GSAP ScrollTrigger master timeline for the pinned stage
+  // Initialize Lenis smooth scroll + ONE authoritative GSAP ScrollTrigger master timeline for the pinned stage
   useEffect(() => {
     if (!rootRef.current || !pinStageRef.current) return undefined
+
+    let lenis = null
+    let onLenisTick = null
+    let onExternalScrollSync = null
+    if (!reducedMotion) {
+      lenis = new Lenis({
+        lerp: 0.088,
+        smoothWheel: true,
+        wheelMultiplier: 0.92,
+        syncTouch: false,
+      })
+      lenisRef.current = lenis
+      lenis.on('scroll', ScrollTrigger.update)
+      onLenisTick = (time) => {
+        lenis.raf(time * 1000)
+      }
+      gsap.ticker.add(onLenisTick)
+      // Sync Lenis cleanly if the user drags the scrollbar or an external script calls window.scrollTo
+      onExternalScrollSync = () => {
+        const y = window.scrollY || 0
+        const diff = Math.abs(y - lenis.animatedScroll)
+        if ((!lenis._preventNextNativeScrollEvent && diff > 6) || diff > 48) {
+          lenis._preventNextNativeScrollEvent = false
+          lenis.reset()
+          ScrollTrigger.update()
+        }
+      }
+      window.addEventListener('scroll', onExternalScrollSync, { passive: true })
+    }
 
     const ctx = gsap.context(() => {
       const scrubProxy = { progress: 0 }
@@ -293,8 +492,7 @@ export default function MemoriesExperience({
         pin: true,
         pinSpacing: true,
         anticipatePin: 0,
-        scrub: reducedMotion ? true : 0.16,
-        markers: TEMP_DEV_SCROLL_DEBUG,
+        scrub: reducedMotion ? true : 0.08,
         invalidateOnRefresh: true,
         animation: masterTl,
         onUpdate: (self) => {
@@ -314,7 +512,13 @@ export default function MemoriesExperience({
 
     return () => {
       window.removeEventListener('load', onLoadRefresh)
+      if (onExternalScrollSync) window.removeEventListener('scroll', onExternalScrollSync)
       if (cancelScrollAnimRef.current) cancelScrollAnimRef.current()
+      if (onLenisTick) gsap.ticker.remove(onLenisTick)
+      if (lenis) {
+        lenis.destroy()
+        lenisRef.current = null
+      }
       scrollTriggerRef.current = null
       masterTlRef.current = null
       ctx.revert()
@@ -323,7 +527,7 @@ export default function MemoriesExperience({
   }, [applyTimelineProgress, onMemoriesScroll, reducedMotion])
 
   const smoothScrollToY = useCallback(
-    (targetY, duration = 680) => {
+    (targetY, duration = 620) => {
       if (cancelScrollAnimRef.current) {
         cancelScrollAnimRef.current()
         cancelScrollAnimRef.current = null
@@ -331,8 +535,21 @@ export default function MemoriesExperience({
       const startY = window.scrollY || document.documentElement.scrollTop || 0
       const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
       const clampedTarget = Math.max(0, Math.min(targetY, maxScroll))
-      if (reducedMotion || Math.abs(clampedTarget - startY) <= 4) {
-        window.scrollTo({ top: clampedTarget, behavior: 'auto' })
+      if (reducedMotion || duration <= 0 || Math.abs(clampedTarget - startY) <= 4) {
+        if (lenisRef.current) {
+          lenisRef.current.scrollTo(clampedTarget, { immediate: true, force: true })
+        } else {
+          window.scrollTo({ top: clampedTarget, behavior: 'auto' })
+        }
+        ScrollTrigger.update()
+        return
+      }
+
+      if (lenisRef.current) {
+        lenisRef.current.scrollTo(clampedTarget, {
+          duration: Math.max(0.28, Math.min(0.85, duration / 1000)),
+          force: true,
+        })
         return
       }
 
@@ -369,7 +586,7 @@ export default function MemoriesExperience({
   )
 
   const scrollToTimelineProgress = useCallback(
-    (targetProgress, duration = 700) => {
+    (targetProgress, duration = 620) => {
       const clamped = Math.min(1, Math.max(0, targetProgress))
       const st = scrollTriggerRef.current
       if (st) {
@@ -386,7 +603,7 @@ export default function MemoriesExperience({
   const scrollToChapter = useCallback(
     (chapterId) => {
       const stop = CHAPTER_LABEL_STOPS[chapterId] ?? 0
-      scrollToTimelineProgress(stop, 420)
+      scrollToTimelineProgress(stop, 520)
     },
     [scrollToTimelineProgress],
   )
@@ -394,26 +611,70 @@ export default function MemoriesExperience({
   const jumpToSubBeat = useCallback(
     (group, idx, total) => {
       if (group === 'moments') {
-        const stops = [0.21, 0.38, 0.495]
+        const stops = [0.21, 0.39, 0.505]
         scrollToTimelineProgress(stops[idx] ?? 0.21, 480)
         return
       }
       if (group === 'solo') {
         const frac = idx / Math.max(1, total - 1)
-        scrollToTimelineProgress(0.565 + frac * (0.67 - 0.565), 460)
+        scrollToTimelineProgress(0.55 + frac * (0.692 - 0.55), 480)
         return
       }
       if (group === 'world') {
         const frac = idx / Math.max(1, total - 1)
-        scrollToTimelineProgress(0.718 + frac * (0.83 - 0.718), 460)
+        scrollToTimelineProgress(0.735 + frac * (0.865 - 0.735), 480)
       }
     },
     [scrollToTimelineProgress],
   )
 
   const handleBackToTop = useCallback(() => {
-    scrollToTimelineProgress(0, 880)
+    scrollToTimelineProgress(0, 560)
   }, [scrollToTimelineProgress])
+
+  const handleReturnToConstellation = useCallback(() => {
+    if (selectedMemory) onCloseMemory()
+    if (activeDiscovery) onCloseDiscovery()
+    onResetView()
+    scrollToTimelineProgress(0, 560)
+  }, [activeDiscovery, onCloseDiscovery, onCloseMemory, onResetView, scrollToTimelineProgress, selectedMemory])
+
+  const handleStepStory = useCallback(
+    (direction) => {
+      const nextIdx = panelInfo.stepIdx + direction
+      if (nextIdx >= 0 && nextIdx < activeStepMemories.length) {
+        jumpToSubBeat(panelInfo.group, nextIdx, activeStepMemories.length)
+        return
+      }
+      if (direction > 0) {
+        if (panelInfo.group === 'moments' && soloMemories.length > 0) {
+          jumpToSubBeat('solo', 0, soloMemories.length)
+        } else if (panelInfo.group === 'solo' && worldMemories.length > 0) {
+          jumpToSubBeat('world', 0, worldMemories.length)
+        } else {
+          scrollToTimelineProgress(TIMELINE_STOPS.finale, 520)
+        }
+        return
+      }
+      if (panelInfo.group === 'world' && soloMemories.length > 0) {
+        jumpToSubBeat('solo', soloMemories.length - 1, soloMemories.length)
+      } else if (panelInfo.group === 'solo' && momentMemories.length > 0) {
+        jumpToSubBeat('moments', momentMemories.length - 1, momentMemories.length)
+      } else {
+        scrollToTimelineProgress(0, 520)
+      }
+    },
+    [
+      activeStepMemories.length,
+      jumpToSubBeat,
+      momentMemories.length,
+      panelInfo.group,
+      panelInfo.stepIdx,
+      scrollToTimelineProgress,
+      soloMemories.length,
+      worldMemories.length,
+    ],
+  )
 
   useEffect(() => {
     const onKeyDown = (event) => {
@@ -437,6 +698,7 @@ export default function MemoriesExperience({
       className="memories-experience"
       data-scroll-phase={scrollPhase}
       data-spotlight-id={spotlightId}
+      data-has-selection={selectedMemory ? 'true' : 'false'}
     >
       {/* Fixed navigation bar + single scrubbed progress bar */}
       <nav ref={navRef} className="memories-top-bar" aria-label="Memory chapters">
@@ -530,8 +792,9 @@ export default function MemoriesExperience({
             <div ref={panelDockRef} className="story-stage-dock">
               {panelInfo.visible && activePanelMemory ? (
                 <article
-                  key={`slot-${activePanelMemory.id}`}
+                  key="chapter-story-slot"
                   className="chapter-story-panel"
+                  data-lenis-prevent
                   aria-live="polite"
                 >
                   <div className="chapter-panel-head">
@@ -548,7 +811,7 @@ export default function MemoriesExperience({
 
                   <div className="chapter-panel-divider" aria-hidden="true" />
 
-                  <div className="chapter-panel-copy">
+                  <div ref={panelCopyRef} className="chapter-panel-copy">
                     {activePanelMemory.date ? (
                       <p className="moment-story-date">{activePanelMemory.date}</p>
                     ) : null}
@@ -556,11 +819,21 @@ export default function MemoriesExperience({
                     {activePanelMemory.caption ? (
                       <p className="chapter-panel-caption">{activePanelMemory.caption}</p>
                     ) : null}
-                    <p className="chapter-panel-text">{activePanelMemory.text}</p>
+                    {displayPanelText ? (
+                      <p className="chapter-panel-text">{displayPanelText}</p>
+                    ) : null}
                   </div>
 
                   <div className="chapter-panel-footer">
                     <div className="chapter-switcher" role="tablist" aria-label="Chapter memories">
+                      <button
+                        type="button"
+                        className="chapter-step-arrow"
+                        aria-label="Previous story"
+                        onClick={() => handleStepStory(-1)}
+                      >
+                        ← Prev
+                      </button>
                       {activeStepMemories.map((m, idx) => (
                         <button
                           key={m.id}
@@ -575,15 +848,33 @@ export default function MemoriesExperience({
                           {idx + 1}
                         </button>
                       ))}
+                      <button
+                        type="button"
+                        className="chapter-step-arrow"
+                        aria-label="Next story"
+                        onClick={() => handleStepStory(1)}
+                      >
+                        Next →
+                      </button>
                     </div>
 
-                    <button
-                      type="button"
-                      className="memories-inline-btn"
-                      onClick={() => onSelectMemory(activePanelMemory.id)}
-                    >
-                      {panelInfo.ctaLabel}
-                    </button>
+                    <div className="chapter-panel-actions">
+                      <button
+                        type="button"
+                        className="memories-inline-btn"
+                        onClick={() => onSelectMemory(activePanelMemory.id)}
+                      >
+                        <span>{panelInfo.ctaLabel}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="memories-return-btn"
+                        onClick={handleReturnToConstellation}
+                      >
+                        <span>Return to Constellation</span>
+                        <span className="memories-btn-glyph" aria-hidden="true">↺</span>
+                      </button>
+                    </div>
                   </div>
                 </article>
               ) : null}
@@ -600,10 +891,10 @@ export default function MemoriesExperience({
 
             <div
               className="memories-secret-row memories-secret-row--compact"
-              aria-label="Optional secret star notes"
+              aria-label="Optional secret star notes and cosmic keepsakes"
             >
               <span className="memories-secret-label">
-                Secret Stars ({discoveredStarIds.length}/{DISCOVERY_STARS.length}):
+                Secret Stars ({DISCOVERY_STARS.filter((s) => discoveredStarIds.includes(s.id)).length}/{DISCOVERY_STARS.length}):
               </span>
               {DISCOVERY_STARS.map((star, idx) => {
                 const isOpen = activeDiscovery?.id === star.id
@@ -618,6 +909,31 @@ export default function MemoriesExperience({
                     onClick={() => onSelectDiscovery(star.id)}
                   >
                     ✦ Star {idx + 1}
+                  </button>
+                )
+              })}
+              <button
+                type="button"
+                className={`memories-secret-pill memories-secret-pill--rose ${activeDiscovery?.id === ROSE_DISCOVERY.id ? 'memories-secret-pill--active' : ''} ${discoveredStarIds.includes(ROSE_DISCOVERY.id) ? 'memories-secret-pill--found' : ''}`}
+                aria-pressed={activeDiscovery?.id === ROSE_DISCOVERY.id}
+                aria-label={`Inspect ${ROSE_DISCOVERY.label}`}
+                onClick={() => onSelectDiscovery(ROSE_DISCOVERY.id)}
+              >
+                ❀ Rose
+              </button>
+              {CELESTIAL_CRYSTALS.map((crystal, idx) => {
+                const isOpen = activeDiscovery?.id === crystal.id
+                const isFound = discoveredStarIds.includes(crystal.id)
+                return (
+                  <button
+                    key={crystal.id}
+                    type="button"
+                    className={`memories-secret-pill memories-secret-pill--crystal ${isOpen ? 'memories-secret-pill--active' : ''} ${isFound ? 'memories-secret-pill--found' : ''}`}
+                    aria-pressed={isOpen}
+                    aria-label={`Inspect ${crystal.label}`}
+                    onClick={() => onSelectDiscovery(crystal.id)}
+                  >
+                    ◇ Crystal {idx + 1}
                   </button>
                 )
               })}
@@ -648,28 +964,32 @@ export default function MemoriesExperience({
                 className="memories-control-btn"
                 onClick={handleBackToTop}
               >
-                Back to Top ↑
+                <span>Back to Top</span>
+                <span className="memories-btn-glyph" aria-hidden="true">↑</span>
               </button>
               <button
                 type="button"
                 className="memories-control-btn"
                 onClick={onResetView}
               >
-                Reset View
+                <span className="memories-btn-glyph" aria-hidden="true">↺</span>
+                <span>Reset View</span>
               </button>
               <button
                 type="button"
                 className="memories-control-btn"
                 onClick={onReturnToCake}
               >
-                Back to Cake
+                <span className="memories-btn-glyph" aria-hidden="true">✦</span>
+                <span>Back to Cake</span>
               </button>
               <button
                 type="button"
                 className="universe-btn memories-btn"
                 onClick={onContinueToLetter}
               >
-                <span>Continue to My Letter →</span>
+                <span>Continue to My Letter</span>
+                <span className="btn-glyph" aria-hidden="true">→</span>
               </button>
             </div>
           </footer>
@@ -677,16 +997,12 @@ export default function MemoriesExperience({
       </section>
 
       {/* Floating Memory Detail Panel (only opened on explicit selection) */}
-      {TEMP_DEV_SCROLL_DEBUG ? (
-        <div ref={devDebugRef} className="dev-scroll-debug-badge" aria-hidden="true">
-          p:0.0%
-        </div>
-      ) : null}
       <AnimatePresence>
         {selectedMemory ? (
           <motion.aside
             key="memory-detail-panel"
             className="memory-detail-panel memory-detail-panel--floating"
+            data-lenis-prevent
             aria-label={`Memory: ${selectedMemory.title}`}
             initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 12 }}
             animate={{
@@ -747,7 +1063,9 @@ export default function MemoriesExperience({
               {selectedMemory.caption ? (
                 <p className="memory-panel-caption">{selectedMemory.caption}</p>
               ) : null}
-              <p className="memory-panel-text">{selectedMemory.text}</p>
+              {displaySelectedText ? (
+                <p className="memory-panel-text">{displaySelectedText}</p>
+              ) : null}
 
               <div className="memory-panel-nav">
                 <button
@@ -773,33 +1091,58 @@ export default function MemoriesExperience({
         ) : null}
       </AnimatePresence>
 
-      {/* Optional Discovery Star Toast */}
-      <AnimatePresence>
-        {activeDiscovery ? (
-          <motion.div
-            key={activeDiscovery.id}
-            className="discovery-toast"
-            role="status"
-            aria-live="polite"
-            initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0, transition: { duration: 0.28 } }}
-            exit={{ opacity: 0, y: 8, transition: { duration: 0.18 } }}
+      {/* Keyboard-accessible keepsake triggers available across scroll chapters */}
+      <div className="cosmic-kbd-dock" aria-label="Keyboard cosmic keepsake shortcuts">
+        <button
+          type="button"
+          className="memories-secret-pill memories-secret-pill--rose"
+          aria-pressed={activeDiscovery?.id === ROSE_DISCOVERY.id}
+          onClick={() => onSelectDiscovery(ROSE_DISCOVERY.id)}
+        >
+          ❀ {ROSE_DISCOVERY.label}
+        </button>
+        {CELESTIAL_CRYSTALS.map((crystal) => (
+          <button
+            key={`kbd-${crystal.id}`}
+            type="button"
+            className="memories-secret-pill memories-secret-pill--crystal"
+            aria-pressed={activeDiscovery?.id === crystal.id}
+            onClick={() => onSelectDiscovery(crystal.id)}
           >
-            <div className="discovery-toast-header">
-              <span className="discovery-toast-label">✦ {activeDiscovery.label}</span>
-              <button
-                type="button"
-                className="discovery-toast-close"
-                aria-label="Dismiss star note"
-                onClick={onCloseDiscovery}
-              >
-                ✕
-              </button>
-            </div>
-            <p className="discovery-toast-msg">{activeDiscovery.message}</p>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
+            ◇ {crystal.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Optional Discovery Star, Rose & Crystal Toast */}
+      {activeDiscovery ? (
+        <motion.div
+          ref={discoveryToastRef}
+          key={activeDiscovery.id}
+          className="discovery-toast"
+          data-discovery-kind={activeDiscovery.kind || 'star'}
+          role="status"
+          aria-live="polite"
+          initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0, transition: { duration: 0.16 } }}
+        >
+          <div className="discovery-toast-header">
+            <span className="discovery-toast-label">
+              {activeDiscovery.kind === 'rose' ? '❀' : activeDiscovery.kind === 'crystal' ? '◇' : '✦'}{' '}
+              {activeDiscovery.label}
+            </span>
+            <button
+              type="button"
+              className="discovery-toast-close"
+              aria-label={`Dismiss ${activeDiscovery.label} note`}
+              onClick={onCloseDiscovery}
+            >
+              ✕
+            </button>
+          </div>
+          <p className="discovery-toast-msg">{displayDiscoveryMessage}</p>
+        </motion.div>
+      ) : null}
     </div>
   )
 }

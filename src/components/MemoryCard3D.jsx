@@ -34,6 +34,40 @@ function getShadowTexture() {
   return sharedShadowTexture
 }
 
+let sharedPaperBumpTexture = null
+function getPaperBumpTexture() {
+  if (sharedPaperBumpTexture) return sharedPaperBumpTexture
+  if (typeof document === 'undefined') return null
+  const size = 128
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')
+  if (ctx) {
+    const img = ctx.createImageData(size, size)
+    const d = img.data
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const grain = ((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1 + 1) % 1
+        const weave = (Math.sin(x * 0.95) * 0.5 + 0.5) * 0.25 + (Math.cos(y * 0.95) * 0.5 + 0.5) * 0.25
+        const v = Math.round((0.45 + grain * 0.35 + weave * 0.2) * 255)
+        const idx = (y * size + x) * 4
+        d[idx] = v
+        d[idx + 1] = v
+        d[idx + 2] = v
+        d[idx + 3] = 255
+      }
+    }
+    ctx.putImageData(img, 0, 0)
+  }
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.wrapS = THREE.RepeatWrapping
+  tex.wrapT = THREE.RepeatWrapping
+  tex.repeat.set(3, 3)
+  sharedPaperBumpTexture = tex
+  return sharedPaperBumpTexture
+}
+
 function wrapLines(ctx, text, maxWidth) {
   const words = String(text || '').split(/\s+/).filter(Boolean)
   const lines = []
@@ -188,6 +222,8 @@ export default function MemoryCard3D({
   const shadowMatRef = useRef(null)
   const hoverTiltRef = useRef({ x: 0, y: 0 })
   const flipAngleRef = useRef(0)
+  const releaseBlendRef = useRef(0)
+  const dimBlendRef = useRef(0)
 
   const [texture, setTexture] = useState(null)
   const [aspect, setAspect] = useState(0.85)
@@ -195,6 +231,7 @@ export default function MemoryCard3D({
   const [hovered, setHovered] = useState(false)
 
   const shadowTex = useMemo(() => getShadowTexture(), [])
+  const paperBumpTex = useMemo(() => getPaperBumpTexture(), [])
   const backTexture = useMemo(() => createCardBackTexture(memory), [memory])
 
   useEffect(() => {
@@ -273,7 +310,7 @@ export default function MemoryCard3D({
   }, [aspect])
 
   useFrame((state, delta) => {
-    if (!groupRef.current) return
+    if (!groupRef.current || (typeof document !== 'undefined' && document.hidden)) return
     const safeDelta = Math.min(delta, 0.05)
     const t = state.clock.elapsedTime
     const p = memoriesScrollRef?.current?.progress ?? 0
@@ -309,6 +346,15 @@ export default function MemoryCard3D({
       (hasSelection && !isSelected) ||
       (!hasSelection && cardPose.recede > 0.35)
 
+    // Smooth continuous dim weight prevents sudden single-frame pops on card selection or recede thresholds
+    dimBlendRef.current = THREE.MathUtils.damp(
+      dimBlendRef.current,
+      dimmed ? 1 : 0,
+      reducedMotion ? 24 : 5.5,
+      safeDelta,
+    )
+    const dimWeight = isSelected || hovered ? 0 : dimBlendRef.current
+
     const idleAmp = reducedMotion ? 0 : 1 - cardPose.heartBlend * 0.45
     const floatY = Math.sin(t * 0.62 + index * 1.23) * 0.038 * idleAmp
     const floatX = Math.cos(t * 0.46 + index * 0.97) * 0.016 * idleAmp
@@ -317,16 +363,22 @@ export default function MemoryCard3D({
     const targetY = cardPose.y
     const targetZ =
       cardPose.z +
-      (isSelected ? 0.95 : hovered ? 0.22 : dimmed ? -0.25 : 0)
+      (isSelected ? 0.42 : hovered ? 0.16 : -dimWeight * 0.24)
 
     const targetScale =
       baseScale *
       cardPose.chapterBaseScale *
       cardPose.focusScaleMult *
-      (isSelected ? 1.26 : hovered ? 1.07 : dimmed ? 0.9 : 1.0)
-    const dampSpeed = reducedMotion ? 28 : 12.5
+      (isSelected ? 1.07 : hovered ? 1.055 : 1 - dimWeight * 0.09)
+    const dampSpeed = reducedMotion ? 24 : isSelected ? 4.8 : hovered ? 8.5 : 5.2
 
     if (isSelected || hovered) {
+      releaseBlendRef.current = 1
+    } else if (releaseBlendRef.current > 0) {
+      releaseBlendRef.current = Math.max(0, releaseBlendRef.current - safeDelta * (reducedMotion ? 6 : 1.15))
+    }
+
+    if (isSelected || hovered || releaseBlendRef.current > 0.001) {
       groupRef.current.position.x = THREE.MathUtils.damp(
         groupRef.current.position.x,
         targetX + floatX,
@@ -491,27 +543,39 @@ export default function MemoryCard3D({
         <RoundedBox
           args={[frameW, frameH, FRAME_DEPTH]}
           radius={0.034}
-          smoothness={4}
-          castShadow
-          receiveShadow
+          smoothness={2}
         >
           <meshStandardMaterial
             ref={frameMatRef}
             color={isSelected ? '#FCF7F4' : '#F6EFF2'}
-            roughness={0.56}
-            metalness={0.04}
+            roughnessMap={paperBumpTex}
+            roughness={0.62}
+            metalness={0.05}
+            envMapIntensity={0.68}
             emissive="#000000"
             emissiveIntensity={0}
           />
         </RoundedBox>
+
+        {/* Fine archival rose-gold foil inlay framing the recessed photograph window */}
+        <mesh position={[0, photoYOffset, FRAME_DEPTH * 0.5 + 0.0012]}>
+          <planeGeometry args={[photoW + 0.036, photoH + 0.036]} />
+          <meshStandardMaterial
+            color={isSelected ? '#E9C4B1' : '#DEC0B0'}
+            metalness={0.82}
+            roughness={0.26}
+            envMapIntensity={0.95}
+            side={THREE.FrontSide}
+          />
+        </mesh>
 
         {/* Restrained champagne / rose-gold metallic trim along bottom edge */}
         <mesh position={[0, -frameH * 0.5 + 0.054, FRAME_DEPTH * 0.5 + 0.002]}>
           <planeGeometry args={[photoW * 0.44, 0.014]} />
           <meshStandardMaterial
             color={isSelected ? '#E6B8A2' : '#DFB39B'}
-            metalness={0.78}
-            roughness={0.26}
+            metalness={0.8}
+            roughness={0.24}
             emissive="#000000"
             emissiveIntensity={0}
             side={THREE.FrontSide}
@@ -519,7 +583,7 @@ export default function MemoryCard3D({
         </mesh>
 
         {/* Subtle recessed inner mat / ambient occlusion border around photo */}
-        <mesh position={[0, photoYOffset, FRAME_DEPTH * 0.5 + 0.0015]}>
+        <mesh position={[0, photoYOffset, FRAME_DEPTH * 0.5 + 0.0022]}>
           <planeGeometry args={[photoW + 0.022, photoH + 0.022]} />
           <meshStandardMaterial
             color="#1D132E"
@@ -530,7 +594,7 @@ export default function MemoryCard3D({
         </mesh>
 
         {/* Crisp single-sided front photograph plane */}
-        <mesh position={[0, photoYOffset, FRAME_DEPTH * 0.5 + 0.004]}>
+        <mesh position={[0, photoYOffset, FRAME_DEPTH * 0.5 + 0.0045]}>
           <planeGeometry args={[photoW, photoH]} />
           {texture && !loadFailed ? (
             <meshStandardMaterial
@@ -559,18 +623,16 @@ export default function MemoryCard3D({
           )}
         </mesh>
 
-        {/* Subtle protective glass sheen */}
-        <mesh position={[0, photoYOffset, FRAME_DEPTH * 0.5 + 0.007]}>
+        {/* Subtle protective glass sheen catching angled environment highlights */}
+        <mesh position={[0, photoYOffset, FRAME_DEPTH * 0.5 + 0.0075]}>
           <planeGeometry args={[photoW, photoH]} />
-          <meshPhysicalMaterial
+          <meshStandardMaterial
             color="#ffffff"
             transparent
-            opacity={hovered || isSelected ? 0.045 : 0.025}
-            roughness={0.18}
-            metalness={0.0}
-            clearcoat={0.4}
-            clearcoatRoughness={0.2}
-            envMapIntensity={0.4}
+            opacity={hovered || isSelected ? 0.072 : 0.036}
+            roughness={0.08}
+            metalness={0.32}
+            envMapIntensity={0.95}
             depthWrite={false}
             side={THREE.FrontSide}
           />

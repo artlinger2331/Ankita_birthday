@@ -246,6 +246,64 @@ export const DISCOVERY_STARS = [
 ]
 
 /**
+ * Editable configuration for the interactive 3D Rose at the edge of the constellation.
+ * Customize label and message freely.
+ */
+export const ROSE_DISCOVERY = {
+  id: 'cosmic-rose',
+  kind: 'rose',
+  label: 'Cosmic Rose',
+  message: 'A quiet bloom kept along the edge of our universe.',
+  position: [5.85, -2.25, -1.15],
+  mobilePosition: [2.15, -2.42, -1.35],
+}
+
+/**
+ * Editable configuration for interactive Celestial Crystals framing the sky.
+ * Customize labels and messages freely.
+ */
+export const CELESTIAL_CRYSTALS = [
+  {
+    id: 'crystal-amethyst',
+    kind: 'crystal',
+    label: 'Amethyst Prism',
+    variant: 'amethyst',
+    message: 'Deep amethyst facet holding a quiet moment of starlight.',
+    position: [-5.62, 2.42, -1.95],
+    mobilePosition: [-2.18, 1.88, -1.95],
+  },
+  {
+    id: 'crystal-lavender',
+    kind: 'crystal',
+    label: 'Lavender Quartz',
+    variant: 'lavender',
+    message: 'Pale lavender crystal drifting gently beside our sky.',
+    position: [4.65, 2.45, -1.95],
+    mobilePosition: [2.12, 1.85, -2.05],
+  },
+  {
+    id: 'crystal-starlight',
+    kind: 'crystal',
+    label: 'Moonlight Crystal',
+    variant: 'starlight',
+    message: 'Cool silver-white quartz catching the glow of the nebula.',
+    position: [-5.92, -2.28, -1.25],
+    mobilePosition: [-2.15, -2.38, -1.35],
+  },
+]
+
+export const ALL_COSMIC_DISCOVERIES = [
+  ...DISCOVERY_STARS,
+  ROSE_DISCOVERY,
+  ...CELESTIAL_CRYSTALS,
+]
+
+export function findDiscoveryById(id) {
+  if (!id) return null
+  return ALL_COSMIC_DISCOVERIES.find((item) => item.id === id) ?? null
+}
+
+/**
  * Memory IDs featured in Section 3 ("The moments I keep").
  */
 export const FEATURED_MOMENT_IDS = [
@@ -253,3 +311,35 @@ export const FEATURED_MOMENT_IDS = [
   'durga-puja-cute-funny',
   'at-nandan',
 ]
+
+const AUTHORING_PLACEHOLDER_PATTERN =
+  /(add your personal|replace this|waiting to be personalized|placeholder|your own words)/i
+
+/**
+ * Strips authoring instructions from user-editable copy so draft prompts
+ * never appear in finished UI text while preserving all genuine notes.
+ */
+export function sanitizePersonalCopy(rawText, fallback = '') {
+  if (!rawText || typeof rawText !== 'string') return fallback
+  const parts = rawText
+    .split(/(?<=[.!?])\s+/)
+    .map((sentence) =>
+      sentence
+        .replace(/\s*[—–-]\s*[^—–-]*?(?:add your personal|replace this|waiting to be personalized|placeholder|your own words)[^.!?]*[.!?]?$/i, '.')
+        .trim(),
+    )
+    .filter((sentence) => sentence && !AUTHORING_PLACEHOLDER_PATTERN.test(sentence))
+
+  const cleaned = parts.join(' ').replace(/\s+/g, ' ').trim()
+  return cleaned || fallback
+}
+
+export function getDisplayMemoryText(memory) {
+  if (!memory) return ''
+  return sanitizePersonalCopy(memory.text, '')
+}
+
+export function getDisplayStarMessage(star) {
+  if (!star) return ''
+  return sanitizePersonalCopy(star.message, 'A quiet light glowing among the constellations.')
+}

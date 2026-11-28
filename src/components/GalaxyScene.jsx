@@ -10,8 +10,10 @@ import {
 } from '../utils/memoriesTimeline.js'
 import { MEMORIES } from '../data/memories.js'
 import BirthdayCake from './BirthdayCake.jsx'
+import CakeCelebrationBackdrop from './CakeCelebrationBackdrop.jsx'
 import GalaxyBackgroundEngine from './GalaxyBackgroundEngine.jsx'
 import Heart from './Heart.jsx'
+import LoveLetter3D from './LoveLetter3D.jsx'
 import MemoryConstellation from './MemoryConstellation.jsx'
 
 /**
@@ -67,12 +69,19 @@ const CAKE_TOP_POS = new THREE.Vector3(0, 7.35, 2.35)
 const CAKE_TARGET = new THREE.Vector3(0, -0.05, 0)
 const HERO_POS = new THREE.Vector3(0, 0, 7.5)
 const HERO_TARGET = new THREE.Vector3(0, 0, 0)
+const LETTER_POS = new THREE.Vector3(0, 0, 7.6)
+const LETTER_TARGET = new THREE.Vector3(0, 0, 0)
 const MEMORIES_TARGET = new THREE.Vector3(0, 0, 0)
 
 const CAMERA_MIN_DIST = 3.6
 const CAMERA_MAX_DIST = 12.5
 const MEMORIES_MIN_DIST = 3.2
 const MEMORIES_MAX_DIST = 18.0
+
+function smootherstep01(t) {
+  const u = THREE.MathUtils.clamp(t, 0, 1)
+  return u * u * u * (u * (u * 6 - 15) + 10)
+}
 
 /**
  * Generates an in-memory soft circular particle sprite for celebration bursts.
@@ -104,6 +113,9 @@ function createParticleTexture() {
  */
 function ParticleBurst({
   signal,
+  triggerRef,
+  triggerKey,
+  resolvePosition,
   position,
   scale,
   count,
@@ -118,7 +130,7 @@ function ParticleBurst({
   const materialRef = useRef(null)
   const activeRef = useRef(false)
   const ageRef = useRef(0)
-  const lastSignalRef = useRef(signal)
+  const lastSignalRef = useRef(signal ?? 0)
 
   const particleTexture = useMemo(() => createParticleTexture(), [])
 
@@ -185,6 +197,19 @@ function ParticleBurst({
   }, [signal])
 
   useFrame((_, delta) => {
+    if (triggerRef?.current && triggerKey) {
+      const nextSig = triggerRef.current[triggerKey] || 0
+      if (nextSig !== lastSignalRef.current) {
+        lastSignalRef.current = nextSig
+        activeRef.current = true
+        ageRef.current = 0
+        if (resolvePosition && pointsRef.current) {
+          const nextPos = resolvePosition()
+          if (nextPos) pointsRef.current.position.set(nextPos[0], nextPos[1], nextPos[2])
+        }
+      }
+    }
+
     if (!activeRef.current || !pointsRef.current || !materialRef.current) return
 
     const safeDelta = Math.min(delta, 0.05)
@@ -261,6 +286,19 @@ function CameraController({
 }) {
   const controlsRef = useRef(null)
   const transitionActiveRef = useRef(false)
+  const flightRef = useRef({
+    active: false,
+    elapsed: 0,
+    duration: 1.35,
+    startPos: new THREE.Vector3(),
+    startTarget: new THREE.Vector3(),
+    startFov: 42,
+    goalPos: new THREE.Vector3(),
+    goalTarget: new THREE.Vector3(),
+    goalFov: 42,
+    arcLift: 0,
+    trackLiveScroll: false,
+  })
   const userManualOrbitRef = useRef(false)
   const orbitCooldownRef = useRef(0)
   const rollRef = useRef(0)
@@ -307,12 +345,67 @@ function CameraController({
         cameraPose: camPose,
         layout,
         isMobile: isMobileViewport,
-        isSelected: false,
+        isSelected: true,
       })
 
-      return { px: cardPose.x, py: cardPose.y, pz: cardPose.z }
+      return { px: cardPose.x, py: cardPose.y, pz: cardPose.z + 0.28, scrollP: p }
     },
     [isMobileViewport, memoriesScrollRef, size],
+  )
+
+  const resolveMemoryFocusFraming = useCallback(
+    (memoryId, closer = false) => {
+      const coords = getActiveCardPosition(memoryId)
+      if (!coords) return null
+      const heroVisibleOffset = !isMobileViewport && coords.scrollP < 0.08 ? 0.16 : 0.03
+      const desktopRightShift = isMobileViewport ? 0 : 0.44
+      const mobileBottomPanelShift = isMobileViewport ? -0.52 : 0
+      const inspectDist = isMobileViewport
+        ? closer
+          ? 4.95
+          : 5.45
+        : closer
+          ? 4.25
+          : 4.78
+
+      return {
+        targetX: coords.px + desktopRightShift,
+        targetY: coords.py + heroVisibleOffset + mobileBottomPanelShift,
+        targetZ: coords.pz,
+        camX: coords.px + desktopRightShift * 0.88,
+        camY: coords.py + heroVisibleOffset + mobileBottomPanelShift + 0.04,
+        camZ: coords.pz + inspectDist,
+      }
+    },
+    [getActiveCardPosition, isMobileViewport],
+  )
+
+  const beginMemoriesCameraFlight = useCallback(
+    (goalPos, goalTarget, { duration, arcLift = 0, trackLiveScroll = false, goalFov = 42 } = {}) => {
+      const fl = flightRef.current
+      fl.startPos.copy(cameraState.position)
+      if (controlsRef.current) {
+        fl.startTarget.copy(controlsRef.current.target)
+        controlsRef.current.enabled = false
+      } else {
+        fl.startTarget.copy(goalTargetRef.current)
+      }
+      fl.startFov = cameraState.fov || 42
+      fl.goalPos.copy(goalPos)
+      fl.goalTarget.copy(goalTarget)
+      fl.goalFov = goalFov
+      fl.duration = Math.max(0.18, duration ?? (reducedMotion ? 0.24 : 1.35))
+      fl.elapsed = 0
+      fl.arcLift = reducedMotion ? 0 : arcLift
+      fl.trackLiveScroll = trackLiveScroll
+      fl.active = true
+
+      goalPosRef.current.copy(goalPos)
+      goalTargetRef.current.copy(goalTarget)
+      useSphericalArcRef.current = false
+      transitionActiveRef.current = true
+    },
+    [cameraState, reducedMotion],
   )
 
   // Handle phase transitions (opening/entered <-> cake <-> memories <-> letter)
@@ -321,6 +414,7 @@ function CameraController({
     lastPhaseRef.current = phase
     userManualOrbitRef.current = false
     orbitCooldownRef.current = 0
+    flightRef.current.active = false
 
     if (phase === 'cake') {
       goalPosRef.current.copy(cakeMode === 'cut' ? CAKE_CUT_POS : CAKE_DEFAULT_POS)
@@ -342,6 +436,11 @@ function CameraController({
       // Start memories scroll choreography immediately responsive from frame 0
       transitionActiveRef.current = false
       return
+    } else if (phase === 'letter') {
+      goalPosRef.current.copy(LETTER_POS)
+      goalTargetRef.current.copy(LETTER_TARGET)
+      useSphericalArcRef.current = false
+      transitionActiveRef.current = true
     } else {
       goalPosRef.current.copy(HERO_POS)
       goalTargetRef.current.copy(HERO_TARGET)
@@ -360,23 +459,53 @@ function CameraController({
     lastSelectedMemoryRef.current = selectedMemoryId
 
     if (selectedMemoryId) {
-      const coords = getActiveCardPosition(selectedMemoryId)
-      if (coords) {
-        goalTargetRef.current.set(coords.px, coords.py, coords.pz)
-        goalPosRef.current.set(coords.px * 0.72, coords.py + 0.1, coords.pz + 4.35)
-        useSphericalArcRef.current = false
-        transitionActiveRef.current = true
+      const framing = resolveMemoryFocusFraming(selectedMemoryId, false)
+      if (framing) {
+        const nextGoal = new THREE.Vector3(framing.camX, framing.camY, framing.camZ)
+        const nextTarget = new THREE.Vector3(framing.targetX, framing.targetY, framing.targetZ)
+        const dist = cameraState.position.distanceTo(nextGoal)
+        const lateral = Math.hypot(
+          nextGoal.x - cameraState.position.x,
+          nextGoal.y - cameraState.position.y,
+        )
+        const duration = reducedMotion
+          ? 0.24
+          : THREE.MathUtils.clamp(1.12 + dist * 0.052, 1.24, 1.72)
+        const arcLift = Math.min(1.35, Math.max(0, lateral - 1.1) * 0.24)
+        beginMemoriesCameraFlight(nextGoal, nextTarget, {
+          duration,
+          arcLift,
+          trackLiveScroll: false,
+          goalFov: 41.2,
+        })
       }
     } else if (!orbitZoomEnabled && !userManualOrbitRef.current) {
       const layout = getConstellationLayout(size)
       const p = memoriesScrollRef?.current?.progress ?? 0
       const pose = computeScrollCameraPose(p, layout, isMobileViewport)
-      goalPosRef.current.set(pose.camX, pose.camY, pose.camZ)
-      goalTargetRef.current.set(pose.tgtX, pose.tgtY, pose.tgtZ)
-      useSphericalArcRef.current = false
-      transitionActiveRef.current = true
+      const nextGoal = new THREE.Vector3(pose.camX, pose.camY, pose.camZ)
+      const nextTarget = new THREE.Vector3(pose.tgtX, pose.tgtY, pose.tgtZ)
+      const dist = cameraState.position.distanceTo(nextGoal)
+      const duration = reducedMotion ? 0.22 : THREE.MathUtils.clamp(0.88 + dist * 0.04, 0.94, 1.35)
+      beginMemoriesCameraFlight(nextGoal, nextTarget, {
+        duration,
+        arcLift: 0,
+        trackLiveScroll: true,
+        goalFov: pose.fov,
+      })
     }
-  }, [phase, selectedMemoryId, size, isMobileViewport, memoriesScrollRef, orbitZoomEnabled, getActiveCardPosition])
+  }, [
+    phase,
+    selectedMemoryId,
+    size,
+    isMobileViewport,
+    memoriesScrollRef,
+    orbitZoomEnabled,
+    cameraState,
+    reducedMotion,
+    resolveMemoryFocusFraming,
+    beginMemoriesCameraFlight,
+  ])
 
   // Handle explicit "Focus in 3D" button inside detail panel
   useEffect(() => {
@@ -384,15 +513,29 @@ function CameraController({
     lastMemoriesFocusRef.current = memoriesFocusSignal
     if (phase !== 'memories' || !selectedMemoryId) return
 
-    const coords = getActiveCardPosition(selectedMemoryId)
-    if (coords) {
+    const framing = resolveMemoryFocusFraming(selectedMemoryId, true)
+    if (framing) {
       userManualOrbitRef.current = false
-      goalTargetRef.current.set(coords.px, coords.py, coords.pz)
-      goalPosRef.current.set(coords.px * 0.72, coords.py + 0.1, coords.pz + 4.1)
-      useSphericalArcRef.current = false
-      transitionActiveRef.current = true
+      const nextGoal = new THREE.Vector3(framing.camX, framing.camY, framing.camZ)
+      const nextTarget = new THREE.Vector3(framing.targetX, framing.targetY, framing.targetZ)
+      const dist = cameraState.position.distanceTo(nextGoal)
+      const duration = reducedMotion ? 0.24 : THREE.MathUtils.clamp(1.0 + dist * 0.048, 1.08, 1.55)
+      beginMemoriesCameraFlight(nextGoal, nextTarget, {
+        duration,
+        arcLift: 0.25,
+        trackLiveScroll: false,
+        goalFov: 40.5,
+      })
     }
-  }, [memoriesFocusSignal, phase, selectedMemoryId, getActiveCardPosition])
+  }, [
+    memoriesFocusSignal,
+    phase,
+    selectedMemoryId,
+    cameraState,
+    reducedMotion,
+    resolveMemoryFocusFraming,
+    beginMemoriesCameraFlight,
+  ])
 
   // Smoothly restore current scroll waypoint when returning from manual 3D Orbit mode
   useEffect(() => {
@@ -407,13 +550,29 @@ function CameraController({
         const layout = getConstellationLayout(size)
         const p = memoriesScrollRef?.current?.progress ?? 0
         const pose = computeScrollCameraPose(p, layout, isMobileViewport)
-        goalPosRef.current.set(pose.camX, pose.camY, pose.camZ)
-        goalTargetRef.current.set(pose.tgtX, pose.tgtY, pose.tgtZ)
-        useSphericalArcRef.current = false
-        transitionActiveRef.current = true
+        const nextGoal = new THREE.Vector3(pose.camX, pose.camY, pose.camZ)
+        const nextTarget = new THREE.Vector3(pose.tgtX, pose.tgtY, pose.tgtZ)
+        const dist = cameraState.position.distanceTo(nextGoal)
+        const duration = reducedMotion ? 0.22 : THREE.MathUtils.clamp(0.65 + dist * 0.03, 0.7, 0.92)
+        beginMemoriesCameraFlight(nextGoal, nextTarget, {
+          duration,
+          arcLift: 0,
+          trackLiveScroll: true,
+          goalFov: pose.fov,
+        })
       }
     }
-  }, [orbitZoomEnabled, phase, selectedMemoryId, size, isMobileViewport, memoriesScrollRef])
+  }, [
+    orbitZoomEnabled,
+    phase,
+    selectedMemoryId,
+    size,
+    isMobileViewport,
+    memoriesScrollRef,
+    cameraState,
+    reducedMotion,
+    beginMemoriesCameraFlight,
+  ])
 
   // Handle Reset View in memories scene cleanly without conflicting with timeline
   useEffect(() => {
@@ -426,11 +585,27 @@ function CameraController({
     const layout = getConstellationLayout(size)
     const p = memoriesScrollRef?.current?.progress ?? 0
     const pose = computeScrollCameraPose(p, layout, isMobileViewport)
-    goalPosRef.current.set(pose.camX, pose.camY, pose.camZ)
-    goalTargetRef.current.set(pose.tgtX, pose.tgtY, pose.tgtZ)
-    useSphericalArcRef.current = false
-    transitionActiveRef.current = true
-  }, [memoriesResetSignal, memoriesScrollRef, phase, size, isMobileViewport])
+    const nextGoal = new THREE.Vector3(pose.camX, pose.camY, pose.camZ)
+    const nextTarget = new THREE.Vector3(pose.tgtX, pose.tgtY, pose.tgtZ)
+    const dist = cameraState.position.distanceTo(nextGoal)
+    const duration = reducedMotion ? 0.22 : THREE.MathUtils.clamp(0.85 + dist * 0.04, 0.9, 1.32)
+    beginMemoriesCameraFlight(nextGoal, nextTarget, {
+      duration,
+      arcLift: 0,
+      trackLiveScroll: !selectedMemoryId,
+      goalFov: pose.fov,
+    })
+  }, [
+    memoriesResetSignal,
+    memoriesScrollRef,
+    phase,
+    size,
+    isMobileViewport,
+    cameraState,
+    reducedMotion,
+    selectedMemoryId,
+    beginMemoriesCameraFlight,
+  ])
 
   // Smoothly elevate camera when entering Cut Mode so top surface is easy to drag across
   useEffect(() => {
@@ -487,6 +662,7 @@ function CameraController({
   const handleOrbitStart = useCallback(() => {
     isOrbitingRef.current = true
     transitionActiveRef.current = false
+    flightRef.current.active = false
     if (phase === 'memories') {
       if (orbitZoomEnabled) {
         userManualOrbitRef.current = true
@@ -512,36 +688,31 @@ function CameraController({
       orbitCooldownRef.current = Math.max(0, orbitCooldownRef.current - safeDelta)
     }
 
-    // Scroll-driven 3D camera choreography driven by ONE GSAP ScrollTrigger master progress
+    // Scroll-driven 3D camera choreography synchronized frame-for-frame with Lenis + GSAP ScrollTrigger
     if (
       phase === 'memories' &&
       !transitionActiveRef.current &&
+      !flightRef.current.active &&
       !selectedMemoryId &&
       !orbitZoomEnabled &&
       !userManualOrbitRef.current &&
-      !isOrbitingRef.current &&
-      orbitCooldownRef.current <= 0 &&
       activeControls
     ) {
       const p = memoriesScrollRef?.current?.progress ?? 0
       const layout = getConstellationLayout(size)
       const pose = computeScrollCameraPose(p, layout, isMobileViewport)
 
-      // GSAP scrub is the single smoothing owner; track pose directly to eliminate double-lag
+      // Scroll timeline is the sole camera owner here; orient directly without OrbitControls fighting lookAt
       activeCamera.position.set(pose.camX, pose.camY, pose.camZ)
+      activeCamera.lookAt(pose.tgtX, pose.tgtY, pose.tgtZ)
       activeControls.target.set(pose.tgtX, pose.tgtY, pose.tgtZ)
-      activeControls.update()
 
       if (memoriesScrollRef?.current) {
-        const nextCamPos = [
+        memoriesScrollRef.current.cameraPos = [
           activeCamera.position.x,
           activeCamera.position.y,
           activeCamera.position.z,
         ]
-        memoriesScrollRef.current.cameraPos = nextCamPos
-        if (import.meta.env.DEV && typeof window !== 'undefined') {
-          window.__galaxyCamPos = nextCamPos
-        }
       }
 
       const targetFov = reducedMotion ? 42 : pose.fov
@@ -552,17 +723,82 @@ function CameraController({
       return
     }
 
-    // Gently restore neutral roll & FOV when yielding to manual selection, cake, or orbit mode
-    if (Math.abs(activeCamera.fov - 42) > 0.02) {
-      activeCamera.fov = THREE.MathUtils.damp(activeCamera.fov, 42, 4, safeDelta)
+    // Time-based smooth S-curve flight when clicking a memory or returning to the scroll path
+    if (phase === 'memories' && flightRef.current.active && activeControls) {
+      if (activeControls.enabled) {
+        activeControls.enabled = false
+      }
+      const fl = flightRef.current
+      fl.elapsed += Math.min(delta, 0.22)
+      const rawT = THREE.MathUtils.clamp(fl.elapsed / fl.duration, 0, 1)
+      const eased = smootherstep01(rawT)
+
+      if (fl.trackLiveScroll && !selectedMemoryId && !orbitZoomEnabled && !userManualOrbitRef.current) {
+        const liveP = memoriesScrollRef?.current?.progress ?? 0
+        const livePose = computeScrollCameraPose(liveP, getConstellationLayout(size), isMobileViewport)
+        fl.goalPos.set(livePose.camX, livePose.camY, livePose.camZ)
+        fl.goalTarget.set(livePose.tgtX, livePose.tgtY, livePose.tgtZ)
+        fl.goalFov = reducedMotion ? 42 : livePose.fov
+      }
+
+      activeCamera.position.lerpVectors(fl.startPos, fl.goalPos, eased)
+      if (fl.arcLift > 0.001) {
+        activeCamera.position.z += Math.sin(rawT * Math.PI) * fl.arcLift
+      }
+      activeControls.target.lerpVectors(fl.startTarget, fl.goalTarget, eased)
+      activeCamera.lookAt(activeControls.target)
+
+      const nextFov = THREE.MathUtils.lerp(fl.startFov, fl.goalFov, eased)
+      if (Math.abs(nextFov - activeCamera.fov) > 0.01) {
+        activeCamera.fov = nextFov
+        activeCamera.updateProjectionMatrix()
+      }
+
+      if (memoriesScrollRef?.current) {
+        memoriesScrollRef.current.cameraPos = [
+          activeCamera.position.x,
+          activeCamera.position.y,
+          activeCamera.position.z,
+        ]
+      }
+
+      if (rawT >= 1) {
+        activeCamera.position.copy(fl.goalPos)
+        activeControls.target.copy(fl.goalTarget)
+        activeCamera.lookAt(activeControls.target)
+        fl.active = false
+        transitionActiveRef.current = false
+        const shouldEnableOrbit = Boolean(orbitZoomEnabled || selectedMemoryId)
+        activeControls.enabled = shouldEnableOrbit
+        if (shouldEnableOrbit) {
+          const prevDamp = activeControls.enableDamping
+          activeControls.enableDamping = false
+          activeControls.update()
+          activeControls.enableDamping = prevDamp
+        }
+      }
+      return
+    }
+
+    // Gently restore neutral roll & FOV when yielding to manual selection, cake, letter, surprise, or orbit mode
+    const targetRestFov = phase === 'letter' ? 40 : 42
+    if (!selectedMemoryId && Math.abs(activeCamera.fov - targetRestFov) > 0.02) {
+      activeCamera.fov = THREE.MathUtils.damp(activeCamera.fov, targetRestFov, 4, safeDelta)
       activeCamera.updateProjectionMatrix()
     }
     rollRef.current = THREE.MathUtils.damp(rollRef.current, 0, 5, safeDelta)
 
     if (!transitionActiveRef.current) return
 
-    const dampSpeed = reducedMotion ? 24 : 5.5
     const usesOrbitControls = phase === 'cake' || phase === 'memories'
+    // Keep return-to-scroll transitions locked to live scroll pose so scrolling mid-return never drags back to stale coordinates
+    if (phase === 'memories' && !selectedMemoryId && !orbitZoomEnabled && !userManualOrbitRef.current) {
+      const liveP = memoriesScrollRef?.current?.progress ?? 0
+      const livePose = computeScrollCameraPose(liveP, getConstellationLayout(size), isMobileViewport)
+      goalPosRef.current.set(livePose.camX, livePose.camY, livePose.camZ)
+      goalTargetRef.current.set(livePose.tgtX, livePose.tgtY, livePose.tgtZ)
+    }
+    const dampSpeed = reducedMotion ? 24 : phase === 'memories' && !selectedMemoryId ? 9.5 : 5.5
 
     if (usesOrbitControls && activeControls) {
       activeControls.target.x = THREE.MathUtils.damp(
@@ -624,7 +860,12 @@ function CameraController({
         )
       }
 
-      activeControls.update()
+      const isScrollOwnedReturn = phase === 'memories' && !orbitZoomEnabled && !selectedMemoryId
+      if (isScrollOwnedReturn) {
+        activeCamera.lookAt(activeControls.target)
+      } else {
+        activeControls.update()
+      }
 
       if (
         activeCamera.position.distanceTo(goalPosRef.current) < 0.02 &&
@@ -632,7 +873,11 @@ function CameraController({
       ) {
         activeCamera.position.copy(goalPosRef.current)
         activeControls.target.copy(goalTargetRef.current)
-        activeControls.update()
+        if (isScrollOwnedReturn) {
+          activeCamera.lookAt(activeControls.target)
+        } else {
+          activeControls.update()
+        }
         transitionActiveRef.current = false
       }
       return
@@ -692,13 +937,15 @@ function CameraController({
 
   const isMemories = phase === 'memories'
 
+  const isManualOrbitOwner = !isMemories || orbitZoomEnabled || Boolean(selectedMemoryId)
+
   return (
     <OrbitControls
       ref={controlsRef}
       makeDefault
-      enabled={true}
-      enableRotate={isMemories ? !isCoarsePointer || orbitZoomEnabled : true}
-      enableZoom={isMemories ? orbitZoomEnabled : true}
+      enabled={isManualOrbitOwner}
+      enableRotate={isMemories ? isManualOrbitOwner && (!isCoarsePointer || orbitZoomEnabled) : true}
+      enableZoom={!isMemories}
       enablePan={false}
       enableDamping
       dampingFactor={0.075}
@@ -739,6 +986,7 @@ function SceneLighting({ phase, wishMade, memoriesScrollRef }) {
     const safeDelta = Math.min(delta, 0.05)
     const isCake = phase === 'cake'
     const isMemories = phase === 'memories'
+    const isLetter = phase === 'letter'
     const boost = isCake && wishMade ? 1 : 0
     const p = isMemories ? memoriesScrollRef?.current?.progress ?? 0 : 0
     const timeline = isMemories ? getChapterTimelineState(p) : null
@@ -750,7 +998,9 @@ function SceneLighting({ phase, wishMade, memoriesScrollRef }) {
         ? 0.18 + boost * 0.06
         : isMemories
           ? 0.46 + explorationWarmth * 0.06 - finaleCalm * 0.08
-          : 0.32
+          : isLetter
+            ? 0.36
+            : 0.32
       ambientRef.current.intensity = THREE.MathUtils.damp(
         ambientRef.current.intensity,
         targetAmbient,
@@ -763,7 +1013,9 @@ function SceneLighting({ phase, wishMade, memoriesScrollRef }) {
         ? 0.42 + boost * 0.1
         : isMemories
           ? 0.64 + explorationWarmth * 0.06 - finaleCalm * 0.08
-          : 0.58
+          : isLetter
+            ? 0.56
+            : 0.58
       hemiRef.current.intensity = THREE.MathUtils.damp(
         hemiRef.current.intensity,
         targetHemi,
@@ -775,25 +1027,38 @@ function SceneLighting({ phase, wishMade, memoriesScrollRef }) {
       const targetKey = isCake
         ? 1.55 + boost * 0.18
         : isMemories
-          ? 1.02 + explorationWarmth * 0.16 - finaleCalm * 0.16
-          : 0.95
+          ? 1.02 + explorationWarmth * 0.18 - finaleCalm * 0.16
+          : isLetter
+            ? 1.24
+            : 0.95
       keyRef.current.intensity = THREE.MathUtils.damp(
         keyRef.current.intensity,
         targetKey,
         4,
         safeDelta,
       )
+      if (isMemories) {
+        // Subtle directional sun shift synchronized smoothly with scroll travel & reversal
+        keyRef.current.position.set(
+          5.4 + Math.sin(p * Math.PI) * 1.15,
+          3.6 + (p - 0.5) * 0.45,
+          4.8 - Math.sin(p * Math.PI) * 0.65,
+        )
+      }
     }
     if (rimRef.current && isMemories) {
-      const targetRim = 0.48 + explorationWarmth * 0.28 - finaleCalm * 0.14
+      const targetRim = 0.46 + explorationWarmth * 0.28 - finaleCalm * 0.12
       rimRef.current.intensity = THREE.MathUtils.damp(rimRef.current.intensity, targetRim, 4, safeDelta)
+      rimRef.current.position.x = -4.8 - Math.sin(p * Math.PI) * 0.9
     }
     if (backPointRef.current) {
       const targetBack = isCake
         ? 0.68 + boost * 0.35
         : isMemories
           ? 0.82 + finaleCalm * 0.26
-          : 1.15
+          : isLetter
+            ? 0.62
+            : 1.15
       backPointRef.current.intensity = THREE.MathUtils.damp(
         backPointRef.current.intensity,
         targetBack,
@@ -848,7 +1113,37 @@ function SceneLighting({ phase, wishMade, memoriesScrollRef }) {
         <hemisphereLight ref={hemiRef} args={['#ebe6ff', '#0b0a1c', 0.62]} />
         <directionalLight ref={keyRef} position={[5.4, 3.6, 4.8]} intensity={1.12} color="#f5f6ff" />
         <directionalLight ref={rimRef} position={[-4.8, 2.2, -3.5]} intensity={0.58} color="#d68fff" />
+        <directionalLight position={[-2.6, -2.8, 3.8]} intensity={0.28} color="#cfc8ff" />
         <pointLight ref={backPointRef} position={[0, 0.4, -3.6]} intensity={0.95} color="#b46bff" distance={18} />
+      </>
+    )
+  }
+
+  if (phase === 'letter') {
+    return (
+      <>
+        <ambientLight ref={ambientRef} intensity={0.36} color="#281d46" />
+        <hemisphereLight ref={hemiRef} args={['#f4eadc', '#140d28', 0.56]} />
+        <directionalLight
+          ref={keyRef}
+          position={[3.4, 4.4, 5.2]}
+          intensity={1.24}
+          color="#fff3e6"
+          castShadow
+          shadow-mapSize={[1024, 1024]}
+          shadow-camera-near={1}
+          shadow-camera-far={16}
+          shadow-camera-left={-4.2}
+          shadow-camera-right={4.2}
+          shadow-camera-top={4.2}
+          shadow-camera-bottom={-4.2}
+          shadow-bias={-0.0004}
+          shadow-normalBias={0.02}
+          shadow-radius={3}
+        />
+        <directionalLight position={[-4.4, 2.6, -2.8]} intensity={0.62} color="#c8a6ff" />
+        <directionalLight position={[2.8, -2.4, 3.6]} intensity={0.42} color="#f29cd0" />
+        <pointLight ref={backPointRef} position={[0, 1.4, -3.2]} intensity={0.62} color="#a97dff" distance={12} />
       </>
     )
   }
@@ -905,8 +1200,7 @@ function SceneBursts({
   wishBurstSignal,
   cutBurstSignal,
   memoryBurstSignal,
-  scrollFocusBurstTarget,
-  heartTransformBurstSignal,
+  memoriesScrollRef,
   selectedMemoryId,
   wishMade,
   hasSlice,
@@ -936,8 +1230,8 @@ function SceneBursts({
     ]
   }, [selectedMemoryId, size])
 
-  const scrollFocusPos = useMemo(() => {
-    const id = scrollFocusBurstTarget?.id
+  const resolveScrollFocusPos = useCallback(() => {
+    const id = memoriesScrollRef?.current?.focusBurstId
     if (!id) return [0, 0, 0]
     const memory = MEMORIES.find((m) => m.id === id)
     if (!memory) return [0, 0, 0]
@@ -947,7 +1241,7 @@ function SceneBursts({
       memory.position[1] * layout.spreadY + layout.offsetY,
       memory.position[2] * layout.spreadZ + 0.55,
     ]
-  }, [scrollFocusBurstTarget, size])
+  }, [memoriesScrollRef, size])
 
   const heartCenterPos = useMemo(() => {
     const layout = getConstellationLayout(size)
@@ -1031,8 +1325,11 @@ function SceneBursts({
       />
 
       <ParticleBurst
-        signal={scrollFocusBurstTarget?.signal ?? 0}
-        position={scrollFocusPos}
+        signal={0}
+        triggerRef={memoriesScrollRef}
+        triggerKey="focusBurstSeq"
+        resolvePosition={resolveScrollFocusPos}
+        position={[0, 0, 0]}
         scale={0.78}
         count={reducedMotion ? 0 : isMobile ? 10 : 18}
         palette={HEART_BURST_COLORS}
@@ -1044,7 +1341,9 @@ function SceneBursts({
       />
 
       <ParticleBurst
-        signal={heartTransformBurstSignal}
+        signal={0}
+        triggerRef={memoriesScrollRef}
+        triggerKey="heartBurstSeq"
         position={heartCenterPos}
         scale={1.15}
         count={reducedMotion ? 0 : isMobile ? 20 : 38}
@@ -1083,8 +1382,6 @@ export default function GalaxyScene({
   wishBurstSignal,
   lastCutBurstSignal,
   memoryBurstSignal,
-  scrollFocusBurstTarget,
-  heartTransformBurstSignal,
   reducedMotion,
   onHeartClick,
   onToggleCandle,
@@ -1092,10 +1389,15 @@ export default function GalaxyScene({
   onStrokeError,
   onSelectMemory,
   onSelectDiscovery,
+  letterStage,
+  onStartOpenLetter,
+  onLetterOpenComplete,
 }) {
   const isOrbitingRef = useRef(false)
   const hasVisibleSlice = servedSlices.length > 0
+  const litCount = candlesLit.reduce((sum, lit) => sum + (lit ? 1 : 0), 0)
   const isInteractiveCanvas = phase === 'cake' || phase === 'memories'
+  const dprMax = typeof window !== 'undefined' && window.innerWidth < 768 ? 1.25 : 1.5
 
   return (
     <div
@@ -1105,7 +1407,7 @@ export default function GalaxyScene({
       <SceneErrorBoundary resetKey={phase}>
         <Canvas
           shadows="percentage"
-          dpr={[1, 1.5]}
+          dpr={[1, dprMax]}
           camera={{ position: [0, 0, 7.5], fov: 42, near: 0.1, far: 120 }}
           gl={{
             antialias: true,
@@ -1216,13 +1518,23 @@ export default function GalaxyScene({
             reducedMotion={reducedMotion}
           />
 
-          <group visible={phase === 'opening' || phase === 'entered' || phase === 'cake'}>
+          <group visible={phase === 'opening' || phase === 'entered' || phase === 'cake' || phase === 'surprise'}>
             <Heart
-              active={phase === 'opening' || phase === 'entered'}
+              active={phase === 'opening' || phase === 'entered' || phase === 'surprise'}
               phase={phase}
               pulseSignal={pulseSignal}
               reducedMotion={reducedMotion}
               onHeartClick={onHeartClick}
+            />
+          </group>
+
+          <group visible={phase === 'letter'}>
+            <LoveLetter3D
+              active={phase === 'letter'}
+              letterStage={letterStage}
+              reducedMotion={reducedMotion}
+              onStartOpen={onStartOpenLetter}
+              onOpenComplete={onLetterOpenComplete}
             />
           </group>
 
@@ -1239,6 +1551,14 @@ export default function GalaxyScene({
           />
 
           <group visible={phase === 'cake'}>
+            <CakeCelebrationBackdrop
+              active={phase === 'cake'}
+              cakeMode={cakeMode}
+              litCount={litCount}
+              wishMade={wishMade}
+              hasSlice={hasVisibleSlice}
+              reducedMotion={reducedMotion}
+            />
             <BirthdayCake
               active={phase === 'cake'}
               candlesLit={candlesLit}
@@ -1263,8 +1583,7 @@ export default function GalaxyScene({
             wishBurstSignal={wishBurstSignal}
             cutBurstSignal={lastCutBurstSignal}
             memoryBurstSignal={memoryBurstSignal}
-            scrollFocusBurstTarget={scrollFocusBurstTarget}
-            heartTransformBurstSignal={heartTransformBurstSignal}
+            memoriesScrollRef={memoriesScrollRef}
             selectedMemoryId={selectedMemoryId}
             wishMade={wishMade}
             hasSlice={hasVisibleSlice}

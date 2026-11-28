@@ -3,8 +3,10 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { Line } from '@react-three/drei'
 import * as THREE from 'three'
 import {
+  CELESTIAL_CRYSTALS,
   DISCOVERY_STARS,
   MEMORIES,
+  ROSE_DISCOVERY,
 } from '../data/memories.js'
 import { getConstellationLayout } from '../utils/sceneLayout.js'
 import {
@@ -15,6 +17,7 @@ import {
 } from '../utils/memoriesTimeline.js'
 import CelestialAstrolabe from './CelestialAstrolabe.jsx'
 import CosmicHeartRibbons from './CosmicHeartRibbons.jsx'
+import { CelestialCrystals, CosmicRose3D } from './CosmicInteractiveKeepsakes.jsx'
 import MemoryCard3D from './MemoryCard3D.jsx'
 
 const WING_CONSTELLATION_EDGES = [
@@ -37,6 +40,88 @@ const WING_CONSTELLATION_EDGES = [
   [13, 3],
   [13, 7],
 ]
+
+// Non-crossing outer perimeter threads uniting keepsake stars, crystals & Cosmic Rose with nearby wings
+const KEEPSAKE_CONSTELLATION_LINKS = [
+  [{ kind: 'card', index: 0 }, { kind: 'crystal', id: 'crystal-amethyst' }],
+  [{ kind: 'crystal', id: 'crystal-amethyst' }, { kind: 'star', id: 'star-wish' }],
+  [{ kind: 'star', id: 'star-wish' }, { kind: 'outer', index: 0 }],
+  [{ kind: 'outer', index: 0 }, { kind: 'outer', index: 5 }],
+  [{ kind: 'card', index: 12 }, { kind: 'crystal', id: 'crystal-starlight' }],
+  [{ kind: 'crystal', id: 'crystal-starlight' }, { kind: 'outer', index: 1 }],
+  [{ kind: 'card', index: 3 }, { kind: 'crystal', id: 'crystal-lavender' }],
+  [{ kind: 'crystal', id: 'crystal-lavender' }, { kind: 'star', id: 'star-orbit' }],
+  [{ kind: 'star', id: 'star-orbit' }, { kind: 'outer', index: 2 }],
+  [{ kind: 'card', index: 6 }, { kind: 'rose', id: 'cosmic-rose' }],
+  [{ kind: 'rose', id: 'cosmic-rose' }, { kind: 'outer', index: 3 }],
+  [{ kind: 'star', id: 'star-forever' }, { kind: 'card', index: 11 }],
+  [{ kind: 'star', id: 'star-forever' }, { kind: 'card', index: 9 }],
+]
+
+const TOTAL_CONSTELLATION_EDGES = WING_CONSTELLATION_EDGES.length + KEEPSAKE_CONSTELLATION_LINKS.length
+
+const CARD_NEIGHBORS = MEMORIES.map((_, idx) => {
+  const set = new Set()
+  for (const [a, b] of WING_CONSTELLATION_EDGES) {
+    if (a === idx) set.add(b)
+    if (b === idx) set.add(a)
+  }
+  return set
+})
+
+const CONSTELLATION_LINE_VERTEX = `
+  attribute float aProgress;
+  attribute float aBoost;
+  varying float vProgress;
+  varying float vBoost;
+  void main() {
+    vProgress = aProgress;
+    vBoost = aBoost;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+
+const CONSTELLATION_LINE_FRAGMENT = `
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uHasSelection;
+  uniform vec3 uColorBase;
+  uniform vec3 uColorHot;
+  varying float vProgress;
+  varying float vBoost;
+  void main() {
+    float endFade = smoothstep(0.0, 0.14, vProgress) * smoothstep(1.0, 0.86, vProgress);
+    float wave = 0.55 + 0.45 * sin((vProgress * 2.2 - uTime * 0.42) * 6.2831);
+    vec3 col = mix(uColorBase, uColorHot, clamp(vBoost * 0.88 + wave * 0.16, 0.0, 1.0));
+    float dimFactor = mix(1.0, mix(0.28, 1.38, vBoost), uHasSelection);
+    float alpha = uOpacity * endFade * (0.52 + 0.48 * wave) * (0.76 + vBoost * 0.94) * dimFactor;
+    gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.72));
+  }
+`
+
+const SELECTION_TRAIL_VERTEX = `
+  attribute float aProgress;
+  varying float vProgress;
+  void main() {
+    vProgress = aProgress;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+
+const SELECTION_TRAIL_FRAGMENT = `
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform vec3 uColorStart;
+  uniform vec3 uColorEnd;
+  varying float vProgress;
+  void main() {
+    float endFade = smoothstep(0.0, 0.12, vProgress) * smoothstep(1.0, 0.88, vProgress);
+    float flow = pow(max(0.001, 0.5 + 0.5 * sin((vProgress * 2.6 - uTime * 0.65) * 6.2831)), 2.2);
+    vec3 col = mix(uColorStart, uColorEnd, vProgress);
+    float alpha = endFade * (0.35 + 0.65 * flow) * uOpacity;
+    gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.75));
+  }
+`
 
 const OUTER_DECOR_STARS = [
   [-6.8, 2.15, -4.6],
@@ -129,22 +214,22 @@ function buildOrbitalArc(radiusX, radiusY, z, startAngle, endAngle, segments = 7
  */
 function buildWideFinalePositions(count, spreadX, spreadY, offsetY) {
   const leftSlots = [
-    [-3.45, 1.56, -1.75],
-    [-4.85, 1.82, -2.05],
-    [-3.72, 0.25, -1.4],
-    [-5.35, 0.72, -1.68],
-    [-5.08, -0.58, -1.78],
-    [-3.52, -0.96, -1.5],
-    [-4.68, -1.35, -2.0],
+    [-3.32, 1.56, -1.75],
+    [-4.35, 1.82, -2.05],
+    [-3.55, 0.25, -1.4],
+    [-4.68, 0.72, -1.68],
+    [-4.52, -0.58, -1.78],
+    [-3.42, -0.96, -1.5],
+    [-4.22, -1.35, -2.0],
   ]
   const rightSlots = [
-    [3.45, 1.56, -1.75],
-    [3.52, -0.96, -1.5],
-    [3.72, 0.25, -1.4],
-    [4.85, 1.82, -2.05],
-    [5.35, 0.72, -1.68],
-    [5.08, -0.58, -1.78],
-    [4.68, -1.35, -2.0],
+    [3.32, 1.56, -1.75],
+    [3.42, -0.96, -1.5],
+    [3.55, 0.25, -1.4],
+    [4.35, 1.82, -2.05],
+    [4.68, 0.72, -1.68],
+    [4.52, -0.58, -1.78],
+    [4.22, -1.35, -2.0],
   ]
 
   let leftCursor = 0
@@ -228,6 +313,7 @@ function CentralMemoryPlanet({
   useEffect(() => () => ringParticleGeo.dispose(), [ringParticleGeo])
 
   useFrame((state, delta) => {
+    if (typeof document !== 'undefined' && document.hidden) return
     const safeDelta = Math.min(delta, 0.05)
     const p = memoriesScrollRef?.current?.progress ?? 0
 
@@ -275,9 +361,9 @@ function CentralMemoryPlanet({
     }
 
     if (groupRef.current) {
-      const { offsetX, finaleLift } = getPlanetScrollOffset(p, isMobile)
+      const { offsetX, finaleLift, travelDepth } = getPlanetScrollOffset(p, isMobile)
       const targetX = PLANET_BASE_POS[0] + (hasSelection ? 0 : offsetX)
-      const targetZ = PLANET_BASE_POS[2] + p * 0.45
+      const targetZ = PLANET_BASE_POS[2] + (travelDepth || 0)
       const arriveBoost = THREE.MathUtils.clamp(p / 0.15, 0, 1) * 0.06
       const targetScale = scale * (0.82 + arriveBoost + finaleLift * 0.18)
       groupRef.current.position.x = THREE.MathUtils.damp(groupRef.current.position.x, targetX, 8, safeDelta)
@@ -360,15 +446,18 @@ function CentralMemoryPlanet({
               float cloud = fbm(surfUv * 2.2);
               float swirls = fbm(surfUv * 3.6 + vec2(cloud * 1.35, -uTime * 0.008));
 
-              vec3 shadowPlum = vec3(0.015, 0.012, 0.045);
+              vec3 shadowPlum = vec3(0.014, 0.011, 0.044);
               vec3 twilightIndigo = vec3(0.072, 0.052, 0.16);
-              vec3 litViolet = vec3(0.21, 0.11, 0.38);
-              vec3 sunlitRose = vec3(0.46, 0.23, 0.48);
-              vec3 rimLavender = vec3(0.56, 0.44, 0.84);
+              vec3 litViolet = vec3(0.22, 0.115, 0.39);
+              vec3 sunlitRose = vec3(0.52, 0.25, 0.50);
+              vec3 rimLavender = vec3(0.62, 0.48, 0.88);
+              vec3 roseTerminator = vec3(0.68, 0.34, 0.56);
 
               vec3 surface = mix(shadowPlum, twilightIndigo, smoothstep(0.18, 0.72, cloud));
-              vec3 dayAlbedo = mix(litViolet, sunlitRose, smoothstep(0.42, 0.82, swirls) * (0.38 + 0.22 * uScroll));
-              surface = mix(surface * 0.82, dayAlbedo, terminator);
+              vec3 dayAlbedo = mix(litViolet, sunlitRose, smoothstep(0.42, 0.82, swirls) * (0.4 + 0.24 * uScroll));
+              surface = mix(surface * 0.8, dayAlbedo, terminator);
+              float terminatorBand = exp(-pow(sunDot * 4.4, 2.0));
+              surface += roseTerminator * terminatorBand * 0.14;
 
               // Subtle limb darkening & restrained sunlit Fresnel rim keeping planet visually secondary
               float ndotv = clamp(dot(n, v), 0.0, 1.0);
@@ -377,7 +466,7 @@ function CentralMemoryPlanet({
               float rimMask = 0.12 + 0.88 * smoothstep(-0.2, 0.62, sunDot);
               float finaleGlow = smoothstep(0.72, 0.96, uScroll) * 0.14;
 
-              vec3 finalCol = surface * limb + rimLavender * fresnel * rimMask * (0.36 + finaleGlow + uPulse * 0.32);
+              vec3 finalCol = surface * limb + rimLavender * fresnel * rimMask * (0.38 + finaleGlow + uPulse * 0.32);
               finalCol *= mix(1.0, 0.65, uDim) + uPulse * 0.14;
 
               gl_FragColor = vec4(finalCol, 1.0);
@@ -386,7 +475,7 @@ function CentralMemoryPlanet({
         />
       </mesh>
 
-      {/* Whisper-thin inner orbital ring + delicate ring starlets */}
+      {/* Whisper-thin inner orbital ring + shepherd moonlet + delicate ring starlets */}
       <group rotation={[0.42, 0.15, -0.22]}>
         <group ref={ring1Ref}>
           <Line
@@ -396,6 +485,16 @@ function CentralMemoryPlanet({
             transparent
             opacity={hasSelection ? 0.08 : 0.16}
           />
+          <mesh position={[1.48, 0, 0]}>
+            <sphereGeometry args={[0.062, 16, 12]} />
+            <meshStandardMaterial
+              color="#c8bef2"
+              roughness={0.78}
+              metalness={0.12}
+              emissive="#4a3778"
+              emissiveIntensity={hasSelection ? 0.08 : 0.22}
+            />
+          </mesh>
           <points geometry={ringParticleGeo}>
             <pointsMaterial
               color="#EADCFB"
@@ -425,12 +524,15 @@ function CentralMemoryPlanet({
   )
 }
 
+const TRAIL_CURVE_SEGMENTS = 36
+
 /**
- * Animates fine starlight wisp particles gently drifting from the currently
- * selected or spotlighted memory card toward the inner celestial heart/planet.
+ * Animates a graceful curved starlight ribbon and soft light wisps flowing
+ * FROM the central Cosmic Heart TOWARD the currently selected or spotlighted memory.
  */
 function SelectionLightTrail({
   nodes,
+  layout,
   selectedMemoryId,
   isMobile,
   memoriesScrollRef,
@@ -438,12 +540,43 @@ function SelectionLightTrail({
   starflareTex,
 }) {
   const trailRefs = useRef([])
+  const trailLineRef = useRef(null)
+  const trailLineMatRef = useRef(null)
+  const arrivalPulseRef = useRef(0)
+  const lastTargetKeyRef = useRef('')
+
   const selectedIndex = useMemo(
     () => (selectedMemoryId ? nodes.findIndex((n) => n.memory.id === selectedMemoryId) : -1),
     [nodes, selectedMemoryId],
   )
 
-  useFrame((state) => {
+  const trailCurveGeo = useMemo(() => {
+    const geo = new THREE.BufferGeometry()
+    const positions = new Float32Array((TRAIL_CURVE_SEGMENTS + 1) * 3)
+    const progresses = new Float32Array(TRAIL_CURVE_SEGMENTS + 1)
+    for (let i = 0; i <= TRAIL_CURVE_SEGMENTS; i++) {
+      progresses[i] = i / TRAIL_CURVE_SEGMENTS
+    }
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+    geo.setAttribute('aProgress', new THREE.BufferAttribute(progresses, 1))
+    return geo
+  }, [])
+
+  const trailUniforms = useMemo(
+    () => ({
+      uTime: { value: 0 },
+      uOpacity: { value: 0 },
+      uColorStart: { value: new THREE.Color('#FF9CE0') },
+      uColorEnd: { value: new THREE.Color('#C8B4FF') },
+    }),
+    [],
+  )
+
+  useEffect(() => () => trailCurveGeo.dispose(), [trailCurveGeo])
+
+  useFrame((state, delta) => {
+    if (typeof document !== 'undefined' && document.hidden) return
+    const safeDelta = Math.min(delta, 0.05)
     const p = memoriesScrollRef?.current?.progress ?? 0
     const timeline = getChapterTimelineState(p)
     const hasSel = selectedIndex !== -1
@@ -452,16 +585,20 @@ function SelectionLightTrail({
     const activeIdx = hasSel ? selectedIndex : spotlightIdx
     const tNow = state.clock.elapsedTime
 
-    if (activeIdx !== -1 && !reducedMotion && starflareTex) {
+    const targetKey = activeIdx !== -1 ? `${hasSel ? 'sel' : 'spot'}-${activeIdx}` : ''
+    if (targetKey && targetKey !== lastTargetKeyRef.current) {
+      arrivalPulseRef.current = 1
+    }
+    lastTargetKeyRef.current = targetKey
+
+    if (arrivalPulseRef.current > 0.001) {
+      arrivalPulseRef.current = Math.max(0, arrivalPulseRef.current - safeDelta * 0.72)
+    } else {
+      arrivalPulseRef.current = 0
+    }
+
+    if (activeIdx !== -1 && starflareTex) {
       const node = nodes[activeIdx]
-      const layout = nodes.layoutRef || {
-        spreadX: 1,
-        spreadY: 0.88,
-        spreadZ: 1,
-        offsetY: -0.18,
-        cardScale: 0.92,
-        cameraDistance: 11.6,
-      }
       const cameraPose = computeScrollCameraPose(p, layout, isMobile)
       const cardPose = computeCardScrollPose({
         memory: node.memory,
@@ -474,41 +611,80 @@ function SelectionLightTrail({
         isMobile,
         isSelected: hasSel,
       })
+
+      // Origin: central Cosmic Heart core -> Destination: chosen photograph card star anchor
+      const heartOrigin = [0, layout.offsetY + (isMobile ? 0.5 : 0.48), -1.62]
       const selStar = [
         cardPose.x,
         cardPose.y + 0.78 * layout.cardScale * cardPose.chapterBaseScale,
         cardPose.z - 0.14,
       ]
-      const { offsetX, finaleLift } = getPlanetScrollOffset(p, isMobile)
-      const pTarget = [
-        PLANET_BASE_POS[0] + (hasSel ? 0 : offsetX),
-        PLANET_BASE_POS[1] + finaleLift,
-        PLANET_BASE_POS[2] + p * 0.45,
-      ]
       const ctrl = [
-        (selStar[0] + pTarget[0]) * 0.5,
-        Math.max(selStar[1], pTarget[1]) + 0.9,
-        (selStar[2] + pTarget[2]) * 0.5 - 0.35,
+        (heartOrigin[0] + selStar[0]) * 0.5,
+        Math.max(heartOrigin[1], selStar[1]) + 0.85,
+        (heartOrigin[2] + selStar[2]) * 0.5 + 0.25,
       ]
+
+      const posAttr = trailLineRef.current?.geometry?.attributes?.position
+      if (posAttr) {
+        const arr = posAttr.array
+        for (let s = 0; s <= TRAIL_CURVE_SEGMENTS; s++) {
+          const frac = s / TRAIL_CURVE_SEGMENTS
+          const inv = 1 - frac
+          arr[s * 3] = inv * inv * heartOrigin[0] + 2 * inv * frac * ctrl[0] + frac * frac * selStar[0]
+          arr[s * 3 + 1] = inv * inv * heartOrigin[1] + 2 * inv * frac * ctrl[1] + frac * frac * selStar[1]
+          arr[s * 3 + 2] = inv * inv * heartOrigin[2] + 2 * inv * frac * ctrl[2] + frac * frac * selStar[2]
+        }
+        posAttr.needsUpdate = true
+      }
+
+      if (trailLineRef.current) {
+        trailLineRef.current.visible = true
+      }
+      if (trailLineMatRef.current) {
+        if (!reducedMotion) trailLineMatRef.current.uniforms.uTime.value = tNow
+        const targetLineOp = (hasSel ? 0.48 : 0.28) + arrivalPulseRef.current * 0.22
+        trailLineMatRef.current.uniforms.uOpacity.value = THREE.MathUtils.damp(
+          trailLineMatRef.current.uniforms.uOpacity.value,
+          targetLineOp,
+          6,
+          safeDelta,
+        )
+      }
 
       for (let i = 0; i < PLANET_TRAIL_SLOTS.length; i++) {
         const sprite = trailRefs.current[i]
         if (!sprite) continue
-        const frac = (tNow * 0.44 + i / PLANET_TRAIL_SLOTS.length) % 1
+        if (reducedMotion) {
+          sprite.visible = false
+          continue
+        }
+        const frac = (tNow * 0.48 + i / PLANET_TRAIL_SLOTS.length) % 1
         const inv = 1 - frac
         sprite.visible = true
         sprite.position.set(
-          inv * inv * selStar[0] + 2 * inv * frac * ctrl[0] + frac * frac * pTarget[0],
-          inv * inv * selStar[1] + 2 * inv * frac * ctrl[1] + frac * frac * pTarget[1],
-          inv * inv * selStar[2] + 2 * inv * frac * ctrl[2] + frac * frac * pTarget[2],
+          inv * inv * heartOrigin[0] + 2 * inv * frac * ctrl[0] + frac * frac * selStar[0],
+          inv * inv * heartOrigin[1] + 2 * inv * frac * ctrl[1] + frac * frac * selStar[1],
+          inv * inv * heartOrigin[2] + 2 * inv * frac * ctrl[2] + frac * frac * selStar[2],
         )
         const fade = Math.sin(frac * Math.PI)
-        sprite.scale.setScalar(0.11 + fade * 0.08)
+        sprite.scale.setScalar(0.11 + fade * (0.08 + arrivalPulseRef.current * 0.04))
         if (sprite.material) {
-          sprite.material.opacity = fade * (hasSel ? 0.85 : 0.62)
+          sprite.material.opacity = fade * (hasSel ? 0.88 : 0.62)
         }
       }
     } else {
+      if (trailLineMatRef.current) {
+        trailLineMatRef.current.uniforms.uOpacity.value = THREE.MathUtils.damp(
+          trailLineMatRef.current.uniforms.uOpacity.value,
+          0,
+          7,
+          safeDelta,
+        )
+        if (trailLineRef.current && trailLineMatRef.current.uniforms.uOpacity.value < 0.005) {
+          trailLineRef.current.visible = false
+        }
+      }
       for (let i = 0; i < PLANET_TRAIL_SLOTS.length; i++) {
         if (trailRefs.current[i]) trailRefs.current[i].visible = false
       }
@@ -519,6 +695,19 @@ function SelectionLightTrail({
 
   return (
     <group>
+      <line ref={trailLineRef} geometry={trailCurveGeo} raycast={() => null} frustumCulled={false}>
+        <shaderMaterial
+          ref={trailLineMatRef}
+          uniforms={trailUniforms}
+          vertexShader={SELECTION_TRAIL_VERTEX}
+          fragmentShader={SELECTION_TRAIL_FRAGMENT}
+          transparent
+          depthWrite={false}
+          toneMapped={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </line>
+
       {PLANET_TRAIL_SLOTS.map((i) => (
         <sprite
           key={`planet-trail-${i}`}
@@ -547,6 +736,7 @@ function DiscoveryStarNode({
   star,
   isActive,
   isDiscovered,
+  isNearSelection,
   reducedMotion,
   starflareTex,
   onSelect,
@@ -555,17 +745,17 @@ function DiscoveryStarNode({
   const spriteRef = useRef(null)
 
   useFrame((state) => {
+    if (typeof document !== 'undefined' && document.hidden) return
     if (!spriteRef.current || reducedMotion) return
     const pulse = 1 + Math.sin(state.clock.elapsedTime * 1.9) * 0.12
-    const base = isActive || hovered ? 0.28 : isDiscovered ? 0.18 : 0.2
+    const base = isActive || hovered ? 0.28 : isNearSelection ? 0.24 : isDiscovered ? 0.19 : 0.2
     spriteRef.current.scale.setScalar(base * pulse)
   })
 
   return (
     <group position={star.position}>
-      {/* Invisible pointer hitbox keeping discovery star selection easy without visual circle clutter */}
+      {/* Raycastable invisible pointer hitbox keeping discovery star selection reliable without visual circle clutter */}
       <mesh
-        visible={false}
         onClick={(e) => {
           e.stopPropagation()
           onSelect(star.id)
@@ -581,17 +771,20 @@ function DiscoveryStarNode({
           document.body.style.cursor = 'auto'
         }}
       >
-        <sphereGeometry args={[0.24, 10, 10]} />
-        <meshBasicMaterial transparent opacity={0} />
+        <sphereGeometry args={[0.26, 10, 10]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
       </mesh>
 
       {starflareTex ? (
-        <sprite ref={spriteRef} scale={[isActive || hovered ? 0.28 : 0.2, isActive || hovered ? 0.28 : 0.2, 1]}>
+        <sprite
+          ref={spriteRef}
+          scale={[isActive || hovered ? 0.28 : isNearSelection ? 0.24 : 0.2, isActive || hovered ? 0.28 : isNearSelection ? 0.24 : 0.2, 1]}
+        >
           <spriteMaterial
             map={starflareTex}
-            color={isActive || hovered ? '#FF8FD8' : isDiscovered ? '#F8D4EE' : '#EAE4FF'}
+            color={isActive || hovered ? '#FF8FD8' : isNearSelection ? '#FFD2F2' : isDiscovered ? '#F8D4EE' : '#EAE4FF'}
             transparent
-            opacity={isActive || hovered ? 0.98 : 0.78}
+            opacity={isActive || hovered ? 0.98 : isNearSelection ? 0.9 : 0.78}
             depthWrite={false}
             toneMapped={false}
             blending={THREE.AdditiveBlending}
@@ -604,9 +797,9 @@ function DiscoveryStarNode({
 
 /**
  * Coordinates the Day 3 Memory Constellation: deep shaded planet, multi-layered 3D
- * Cosmic Heart Ribbons, architectural 3D Celestial Astrolabe, soft pinpoint starflares,
- * optional secret-message stars, and flippable 3D photograph cards distributed cleanly
- * around the cosmic stage.
+ * Cosmic Heart Ribbons, architectural 3D Celestial Astrolabe, animated constellation
+ * threads connecting memories/stars/crystals/rose, soft selection light trail toward
+ * focused memories, nearby star illumination, and flippable 3D photograph cards.
  */
 export default function MemoryConstellation({
   active,
@@ -621,24 +814,54 @@ export default function MemoryConstellation({
 }) {
   const constellationGroupRef = useRef(null)
   const starNodeRefs = useRef([])
+  const outerStarRefs = useRef([])
   const heartGlowMatRef = useRef(null)
   const constellationLineMatRef = useRef(null)
   const constellationLineSegsRef = useRef(null)
+  const heartSelPulseRef = useRef(0)
+  const prevSelectionRef = useRef(selectedMemoryId)
   const { size } = useThree()
 
   const layout = useMemo(() => getConstellationLayout(size), [size])
   const isMobile = size.width < 768
   const hasSelection = Boolean(selectedMemoryId)
 
+  useEffect(() => {
+    if (selectedMemoryId && selectedMemoryId !== prevSelectionRef.current) {
+      heartSelPulseRef.current = 1
+    }
+    prevSelectionRef.current = selectedMemoryId
+  }, [selectedMemoryId])
+
   const heartGlowTexture = useMemo(() => createSoftRadialGlowTexture(), [])
   const starflareTex = useMemo(() => createStarflareTexture(), [])
 
   const constellationLineGeo = useMemo(() => {
     const geo = new THREE.BufferGeometry()
-    const positions = new Float32Array(WING_CONSTELLATION_EDGES.length * 6)
+    const vertCount = TOTAL_CONSTELLATION_EDGES * 2
+    const positions = new Float32Array(vertCount * 3)
+    const progresses = new Float32Array(vertCount)
+    const boosts = new Float32Array(vertCount)
+    for (let e = 0; e < TOTAL_CONSTELLATION_EDGES; e++) {
+      progresses[e * 2] = 0
+      progresses[e * 2 + 1] = 1
+    }
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+    geo.setAttribute('aProgress', new THREE.BufferAttribute(progresses, 1))
+    geo.setAttribute('aBoost', new THREE.BufferAttribute(boosts, 1))
     return geo
   }, [])
+
+  const constellationUniforms = useMemo(
+    () => ({
+      uTime: { value: 0 },
+      uOpacity: { value: 0.22 },
+      uHasSelection: { value: 0 },
+      uColorBase: { value: new THREE.Color('#B895FF') },
+      uColorHot: { value: new THREE.Color('#FF9CE0') },
+    }),
+    [],
+  )
 
   useEffect(() => () => {
     if (heartGlowTexture) heartGlowTexture.dispose()
@@ -658,7 +881,7 @@ export default function MemoryConstellation({
   )
 
   const nodes = useMemo(() => {
-    const list = MEMORIES.map((memory, idx) => {
+    return MEMORIES.map((memory, idx) => {
       const tierScale = memory.tierScale ?? 1.0
       const pos = [
         memory.position[0] * layout.spreadX,
@@ -680,26 +903,57 @@ export default function MemoryConstellation({
         finalePosition: fPos,
       }
     })
-    list.layoutRef = layout
-    return list
   }, [layout, finalePerimeterPoints])
 
-  const liveStarCoordsRef = useRef(MEMORIES.map(() => [0, 0, 0]))
+  const selectedIndex = useMemo(
+    () => (selectedMemoryId ? nodes.findIndex((n) => n.memory.id === selectedMemoryId) : -1),
+    [nodes, selectedMemoryId],
+  )
 
-  useFrame((state) => {
-    if (!active) return
+  const nearDiscoveryStarIds = useMemo(() => {
+    if (selectedIndex === -1) return new Set()
+    const selPos = nodes[selectedIndex].starPos
+    const set = new Set()
+    for (const s of DISCOVERY_STARS) {
+      const dist = Math.hypot(
+        s.position[0] - selPos[0],
+        s.position[1] - selPos[1],
+        s.position[2] - selPos[2],
+      )
+      if (dist < 4.8) set.add(s.id)
+    }
+    return set
+  }, [nodes, selectedIndex])
+
+  const liveStarCoordsRef = useRef(MEMORIES.map(() => [0, 0, 0]))
+  const nearColorRef = useRef(new THREE.Color('#E2C6FF'))
+  const selColorRef = useRef(new THREE.Color('#FF90D9'))
+  const baseStarColorRef = useRef(new THREE.Color('#EAE4FF'))
+  const outerBaseColorARef = useRef(new THREE.Color('#E8ECFF'))
+  const outerBaseColorBRef = useRef(new THREE.Color('#D5BDFF'))
+
+  useFrame((state, delta) => {
+    if (!active || (typeof document !== 'undefined' && document.hidden)) return
+    const safeDelta = Math.min(delta, 0.05)
     const t = state.clock.elapsedTime
     const p = memoriesScrollRef?.current?.progress ?? 0
     const timeline = getChapterTimelineState(p)
     const cameraPose = computeScrollCameraPose(p, layout, isMobile)
 
+    if (heartSelPulseRef.current > 0.001) {
+      heartSelPulseRef.current = Math.max(0, heartSelPulseRef.current - safeDelta * 0.72)
+    } else {
+      heartSelPulseRef.current = 0
+    }
+
     if (constellationGroupRef.current && !reducedMotion) {
       const finaleCalm = 1 - timeline.heartFormationWeight * 0.78
       constellationGroupRef.current.rotation.y =
-        (Math.sin(t * 0.09) * 0.018 + (p - 0.5) * 0.036) * finaleCalm
+        Math.sin(t * 0.09) * 0.008 * finaleCalm * (hasSelection ? 0 : 1)
     }
 
     const spotlightId = !hasSelection ? timeline.spotlightId : null
+    const spotlightIdx = spotlightId ? nodes.findIndex((n) => n.memory.id === spotlightId) : -1
     const coords = liveStarCoordsRef.current
 
     for (let i = 0; i < nodes.length; i++) {
@@ -722,28 +976,125 @@ export default function MemoryConstellation({
         layout.cardScale *
         cardPose.chapterBaseScale *
         cardPose.focusScaleMult
-      const sx = cardPose.x
-      const sy = cardPose.y + starYOffset
-      const sz = cardPose.z - 0.14
-      coords[i][0] = sx
-      coords[i][1] = sy
-      coords[i][2] = sz
+      coords[i][0] = cardPose.x
+      coords[i][1] = cardPose.y + starYOffset
+      coords[i][2] = cardPose.z - 0.14
+    }
 
+    const selCoord = selectedIndex !== -1 ? coords[selectedIndex] : null
+    const neighborSet = selectedIndex !== -1 ? CARD_NEIGHBORS[selectedIndex] : null
+
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i]
+      const sx = coords[i][0]
+      const sy = coords[i][1]
+      const sz = coords[i][2]
       const starSprite = starNodeRefs.current[i]
-      if (starSprite) {
-        starSprite.position.set(sx, sy, sz)
-        const isFocusedStar =
-          isCardSelected || (!hasSelection && (spotlightId === n.memory.id || cardPose.featBlend > 0.35))
-        const targetStarScale = isFocusedStar ? 0.24 : 0.14 + cardPose.heartBlend * 0.04
-        starSprite.scale.setScalar(targetStarScale)
+      if (!starSprite) continue
+
+      const isCardSelected = i === selectedIndex
+      let isNearSelected = false
+      if (hasSelection && selCoord && !isCardSelected) {
+        const dSel = Math.hypot(sx - selCoord[0], sy - selCoord[1], sz - selCoord[2])
+        isNearSelected = Boolean(neighborSet?.has(i)) || dSel < 3.45
+      }
+
+      const isFocusedStar =
+        isCardSelected || isNearSelected || (!hasSelection && spotlightId === n.memory.id)
+      const targetScale = isCardSelected
+        ? 0.26
+        : isNearSelected
+          ? 0.215
+          : isFocusedStar
+            ? 0.24
+            : hasSelection
+              ? 0.115
+              : 0.145 + timeline.heartFormationWeight * 0.04
+      starSprite.position.set(sx, sy, sz)
+      starSprite.scale.setScalar(targetScale)
+
+      if (starSprite.material) {
+        const targetCol = isCardSelected
+          ? selColorRef.current
+          : isNearSelected
+            ? nearColorRef.current
+            : baseStarColorRef.current
+        starSprite.material.color.copy(targetCol)
+        starSprite.material.opacity = isCardSelected
+          ? 0.98
+          : isNearSelected
+            ? 0.88
+            : hasSelection
+              ? 0.28
+              : 0.74
       }
     }
 
-    // Update dynamic constellation wing edges continuously across travel and Heart Formation (zero center crossings)
+    // Illuminate nearby decorative constellation anchors softly when a memory is selected
+    for (let k = 0; k < OUTER_DECOR_STARS.length; k++) {
+      const sp = outerStarRefs.current[k]
+      if (!sp) continue
+      const pos = OUTER_DECOR_STARS[k]
+      let nearOuter = false
+      if (hasSelection && selCoord) {
+        const dOuter = Math.hypot(pos[0] - selCoord[0], pos[1] - selCoord[1], pos[2] - selCoord[2])
+        nearOuter = dOuter < 4.5
+      }
+      const baseScale = nearOuter ? 0.148 : hasSelection ? 0.08 : 0.098
+      const tw = reducedMotion ? 1 : 0.92 + Math.sin(t * 1.6 + k * 1.4) * 0.08
+      sp.scale.setScalar(baseScale * tw)
+      if (sp.material) {
+        sp.material.color.copy(
+          nearOuter ? nearColorRef.current : k % 2 === 0 ? outerBaseColorARef.current : outerBaseColorBRef.current,
+        )
+        sp.material.opacity = nearOuter ? 0.82 : hasSelection ? 0.24 : 0.5
+      }
+    }
+
+    // Resolve live keepsake world endpoints (matching CosmicInteractiveKeepsakes motion)
+    const keepsakePos = (desc) => {
+      if (desc.kind === 'card') {
+        const c = coords[desc.index]
+        return { p: c, hot: desc.index === selectedIndex || desc.index === spotlightIdx }
+      }
+      if (desc.kind === 'outer') {
+        const op = OUTER_DECOR_STARS[desc.index]
+        const hot = Boolean(
+          hasSelection &&
+            selCoord &&
+            Math.hypot(op[0] - selCoord[0], op[1] - selCoord[1], op[2] - selCoord[2]) < 4.5,
+        )
+        return { p: op, hot }
+      }
+      if (desc.kind === 'rose') {
+        const base = isMobile ? ROSE_DISCOVERY.mobilePosition : ROSE_DISCOVERY.position
+        const parallaxZ = Math.sin(p * Math.PI) * 0.25
+        return {
+          p: [base[0], base[1] + (isMobile ? layout.offsetY * 0.5 : 0), base[2] + parallaxZ],
+          hot: activeDiscoveryId === desc.id,
+        }
+      }
+      if (desc.kind === 'crystal') {
+        const cr = CELESTIAL_CRYSTALS.find((c) => c.id === desc.id)
+        const base = cr ? (isMobile ? cr.mobilePosition : cr.position) : [0, 0, 0]
+        const parallaxZ = Math.sin(p * Math.PI) * 0.22
+        return { p: [base[0], base[1], base[2] + parallaxZ], hot: activeDiscoveryId === desc.id }
+      }
+      const st = DISCOVERY_STARS.find((s) => s.id === desc.id)
+      const sp = st ? st.position : [0, 0, 0]
+      return {
+        p: sp,
+        hot: activeDiscoveryId === desc.id || nearDiscoveryStarIds.has(desc.id),
+      }
+    }
+
+    // Update unified animated constellation lines uniting card stars, keepsakes & outer perimeter stars
     const lineGeo = constellationLineSegsRef.current?.geometry
     const posAttr = lineGeo?.attributes?.position
-    if (posAttr) {
+    const boostAttr = lineGeo?.attributes?.aBoost
+    if (posAttr && boostAttr) {
       const arr = posAttr.array
+      const bArr = boostAttr.array
       for (let e = 0; e < WING_CONSTELLATION_EDGES.length; e++) {
         const [aIdx, bIdx] = WING_CONSTELLATION_EDGES[e]
         const a = coords[aIdx]
@@ -756,25 +1107,62 @@ export default function MemoryConstellation({
           arr[base + 3] = b[0]
           arr[base + 4] = b[1]
           arr[base + 5] = b[2]
+          const hot =
+            aIdx === selectedIndex ||
+            bIdx === selectedIndex ||
+            (!hasSelection && (aIdx === spotlightIdx || bIdx === spotlightIdx))
+          const val = hot ? 1.0 : 0.0
+          bArr[e * 2] = val
+          bArr[e * 2 + 1] = val
         }
       }
+
+      for (let k = 0; k < KEEPSAKE_CONSTELLATION_LINKS.length; k++) {
+        const [descA, descB] = KEEPSAKE_CONSTELLATION_LINKS[k]
+        const ra = keepsakePos(descA)
+        const rb = keepsakePos(descB)
+        const edgeIdx = WING_CONSTELLATION_EDGES.length + k
+        const base = edgeIdx * 6
+        arr[base] = ra.p[0]
+        arr[base + 1] = ra.p[1]
+        arr[base + 2] = ra.p[2]
+        arr[base + 3] = rb.p[0]
+        arr[base + 4] = rb.p[1]
+        arr[base + 5] = rb.p[2]
+        const val = ra.hot || rb.hot ? 1.0 : 0.0
+        bArr[edgeIdx * 2] = val
+        bArr[edgeIdx * 2 + 1] = val
+      }
+
       posAttr.needsUpdate = true
+      boostAttr.needsUpdate = true
     }
 
     if (constellationLineMatRef.current) {
-      const heartHighlight = timeline.heartFormationWeight * 0.22
-      const baseOpacity = timeline.arrivalWeight * 0.1 + (1 - timeline.arrivalWeight) * 0.04
-      constellationLineMatRef.current.opacity = hasSelection
-        ? 0.03
-        : baseOpacity + heartHighlight
+      if (!reducedMotion) constellationLineMatRef.current.uniforms.uTime.value = t
+      const heartHighlight = timeline.heartFormationWeight * 0.26
+      const baseOpacity = timeline.arrivalWeight * 0.18 + (1 - timeline.arrivalWeight) * 0.1
+      constellationLineMatRef.current.uniforms.uOpacity.value = THREE.MathUtils.damp(
+        constellationLineMatRef.current.uniforms.uOpacity.value,
+        baseOpacity + heartHighlight,
+        6,
+        safeDelta,
+      )
+      constellationLineMatRef.current.uniforms.uHasSelection.value = THREE.MathUtils.damp(
+        constellationLineMatRef.current.uniforms.uHasSelection.value,
+        hasSelection ? 1 : 0,
+        6,
+        safeDelta,
+      )
     }
 
     if (heartGlowMatRef.current) {
-      const breathe = reducedMotion ? 1 : 0.9 + Math.sin(t * 1.3) * 0.1
+      const breathe = reducedMotion ? 1 : 0.92 + Math.sin(t * 1.3) * 0.08
       const heroGlow = timeline.arrivalWeight * 0.16
       const heartGlow = timeline.heartFormationWeight * 0.24 + timeline.finaleWeight * 0.2
+      const selGlow = (0.17 + heartSelPulseRef.current * 0.09) * breathe
       heartGlowMatRef.current.opacity = hasSelection
-        ? 0.06
+        ? selGlow
         : Math.max(heroGlow, heartGlow) * breathe
     }
   })
@@ -829,15 +1217,22 @@ export default function MemoryConstellation({
         </mesh>
       ) : null}
 
-      {/* Delicate outer celestial pinpoint sparkles (zero circle blobs) */}
+      {/* Delicate outer celestial pinpoint sparkles reacting gently near selected memories */}
       {starflareTex
         ? OUTER_DECOR_STARS.map((pos, idx) => (
-            <sprite key={`outer-star-${idx}`} position={pos} scale={[0.095, 0.095, 1]}>
+            <sprite
+              key={`outer-star-${idx}`}
+              ref={(el) => {
+                outerStarRefs.current[idx] = el
+              }}
+              position={pos}
+              scale={[0.098, 0.098, 1]}
+            >
               <spriteMaterial
                 map={starflareTex}
                 color={idx % 2 === 0 ? '#E8ECFF' : '#D5BDFF'}
                 transparent
-                opacity={0.48}
+                opacity={0.5}
                 depthWrite={false}
                 toneMapped={false}
                 blending={THREE.AdditiveBlending}
@@ -846,33 +1241,24 @@ export default function MemoryConstellation({
           ))
         : null}
 
-      {/* Dynamic constellation lines uniting card star nodes & Heart Formation wings */}
-      <lineSegments ref={constellationLineSegsRef} geometry={constellationLineGeo} frustumCulled={false}>
-        <lineBasicMaterial
+      {/* Unified subtle animated constellation filaments uniting cards, stars, crystals, and Rose */}
+      <lineSegments
+        ref={constellationLineSegsRef}
+        geometry={constellationLineGeo}
+        raycast={() => null}
+        frustumCulled={false}
+      >
+        <shaderMaterial
           ref={constellationLineMatRef}
-          color="#D2B6FF"
+          uniforms={constellationUniforms}
+          vertexShader={CONSTELLATION_LINE_VERTEX}
+          fragmentShader={CONSTELLATION_LINE_FRAGMENT}
           transparent
-          opacity={0.14}
           depthWrite={false}
+          toneMapped={false}
           blending={THREE.AdditiveBlending}
         />
       </lineSegments>
-
-      {/* Restrained peripheral wing arcs linking outer star anchors without crossing center */}
-      <Line
-        points={[OUTER_DECOR_STARS[5], OUTER_DECOR_STARS[0], OUTER_DECOR_STARS[1]]}
-        color="#B895FF"
-        transparent
-        opacity={hasSelection ? 0.06 : 0.18}
-        lineWidth={0.85}
-      />
-      <Line
-        points={[OUTER_DECOR_STARS[2], OUTER_DECOR_STARS[3], OUTER_DECOR_STARS[6]]}
-        color="#FF8FD8"
-        transparent
-        opacity={hasSelection ? 0.06 : 0.18}
-        lineWidth={0.85}
-      />
 
       {/* Optional secret-message stars */}
       {DISCOVERY_STARS.map((star) => (
@@ -881,15 +1267,38 @@ export default function MemoryConstellation({
           star={star}
           isActive={activeDiscoveryId === star.id}
           isDiscovered={Boolean(discoveredStarIds?.includes(star.id))}
+          isNearSelection={nearDiscoveryStarIds.has(star.id)}
           reducedMotion={reducedMotion}
           starflareTex={starflareTex}
           onSelect={onSelectDiscovery}
         />
       ))}
 
-      {/* Graceful starlight light trail flowing from active memory to inner planet */}
+      {/* Sculpted interactive 3D Rose & translucent Celestial Crystals on outer perimeter */}
+      <CosmicRose3D
+        layout={layout}
+        isMobile={isMobile}
+        isActive={activeDiscoveryId === 'cosmic-rose'}
+        hasSelection={hasSelection}
+        memoriesScrollRef={memoriesScrollRef}
+        reducedMotion={reducedMotion}
+        onSelect={onSelectDiscovery}
+      />
+
+      <CelestialCrystals
+        isMobile={isMobile}
+        activeDiscoveryId={activeDiscoveryId}
+        discoveredStarIds={discoveredStarIds}
+        hasSelection={hasSelection}
+        memoriesScrollRef={memoriesScrollRef}
+        reducedMotion={reducedMotion}
+        onSelect={onSelectDiscovery}
+      />
+
+      {/* Graceful curved starlight trail flowing from Cosmic Heart toward active memory */}
       <SelectionLightTrail
         nodes={nodes}
+        layout={layout}
         selectedMemoryId={selectedMemoryId}
         isMobile={isMobile}
         memoriesScrollRef={memoriesScrollRef}
@@ -908,13 +1317,13 @@ export default function MemoryConstellation({
                   starNodeRefs.current[index] = el
                 }}
                 position={starPos}
-                scale={[isSelected ? 0.24 : 0.15, isSelected ? 0.24 : 0.15, 1]}
+                scale={[isSelected ? 0.26 : 0.15, isSelected ? 0.26 : 0.15, 1]}
               >
                 <spriteMaterial
                   map={starflareTex}
                   color={isSelected ? '#FF90D9' : '#EAE4FF'}
                   transparent
-                  opacity={isSelected ? 0.98 : hasSelection ? 0.32 : 0.72}
+                  opacity={isSelected ? 0.98 : 0.74}
                   depthWrite={false}
                   toneMapped={false}
                   blending={THREE.AdditiveBlending}

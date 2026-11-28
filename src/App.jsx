@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { validateAndSubtractWedge, TWO_PI, normalizePhi } from './utils/cakeGeometry.js'
-import { DISCOVERY_STARS, MEMORIES } from './data/memories.js'
+import { MEMORIES, findDiscoveryById } from './data/memories.js'
+import { FINAL_SURPRISE_CONTENT } from './data/letter.js'
 import GalaxyScene from './components/GalaxyScene.jsx'
+import CelebrateQuizModal from './components/CelebrateQuizModal.jsx'
+import LetterExperience from './components/LetterExperience.jsx'
 import MemoriesExperience from './components/MemoriesExperience.jsx'
 import './App.css'
 
@@ -31,8 +34,10 @@ function usePrefersReducedMotion() {
 }
 
 export default function App() {
-  // Scene flow state ('opening' | 'entered' | 'cake' | 'memories' | 'letter')
+  // Scene flow state ('opening' | 'entered' | 'cake' | 'memories' | 'letter' | 'surprise')
   const [phase, setPhase] = useState('opening')
+  const [showCelebrateQuiz, setShowCelebrateQuiz] = useState(false)
+  const [letterStage, setLetterStage] = useState('sealed')
   const [pulseSignal, setPulseSignal] = useState(0)
   const [burstSignal, setBurstSignal] = useState(0)
 
@@ -44,10 +49,14 @@ export default function App() {
   const [memoriesResetSignal, setMemoriesResetSignal] = useState(0)
   const [memoriesFocusSignal, setMemoriesFocusSignal] = useState(0)
   const [memoryBurstSignal, setMemoryBurstSignal] = useState(0)
-  const [scrollFocusBurstTarget, setScrollFocusBurstTarget] = useState({ id: null, signal: 0 })
-  const [heartTransformBurstSignal, setHeartTransformBurstSignal] = useState(0)
   const [orbitZoomEnabled, setOrbitZoomEnabled] = useState(false)
-  const memoriesScrollRef = useRef({ progress: 0, scrollY: 0 })
+  const memoriesScrollRef = useRef({
+    progress: 0,
+    scrollY: 0,
+    focusBurstId: null,
+    focusBurstSeq: 0,
+    heartBurstSeq: 0,
+  })
 
   // Birthday cake candles, wish, camera preset
   const [candlesLit, setCandlesLit] = useState(INITIAL_CANDLES)
@@ -116,6 +125,7 @@ export default function App() {
   }, [])
 
   const handleReturnOpening = useCallback(() => {
+    setShowCelebrateQuiz(false)
     setPulseSignal((prev) => prev + 1)
     setPhase('opening')
   }, [])
@@ -125,8 +135,17 @@ export default function App() {
     setBurstSignal((prev) => prev + 1)
   }, [])
 
+  const handleOpenCelebrateQuiz = useCallback(() => {
+    setShowCelebrateQuiz(true)
+  }, [])
+
+  const handleCloseCelebrateQuiz = useCallback(() => {
+    setShowCelebrateQuiz(false)
+  }, [])
+
   const handleStartCelebrate = useCallback(() => {
     clearWishTimer()
+    setShowCelebrateQuiz(false)
     setWishMade(false)
     setWishAnimating(false)
     setCakeMode('explore')
@@ -169,10 +188,6 @@ export default function App() {
     setWishMade(false)
     setCandlesLit(INITIAL_CANDLES)
   }, [clearWishTimer])
-
-  const handleCameraPreset = useCallback((type) => {
-    setCameraPreset((prev) => ({ id: prev.id + 1, type }))
-  }, [])
 
   // Toggle between explore (orbit) and cut (pointer-controlled knife) modes
   const handleSetExplore = useCallback(() => {
@@ -237,8 +252,9 @@ export default function App() {
     setCakeMode('explore')
   }, [])
 
-  const handleReturnToUniverse = useCallback(() => {
+  const resetCelebrationState = useCallback(() => {
     clearWishTimer()
+    setShowCelebrateQuiz(false)
     setWishAnimating(false)
     setWishMade(false)
     setCandlesLit(INITIAL_CANDLES)
@@ -249,9 +265,16 @@ export default function App() {
     setCutError(null)
     setCakeMode('explore')
     setSelectedMemoryId(null)
+    setSelectedFlipped(false)
+    setActiveDiscoveryId(null)
+    setOrbitZoomEnabled(false)
     setPulseSignal((prev) => prev + 1)
-    setPhase('entered')
   }, [clearWishTimer])
+
+  const handleReturnToUniverse = useCallback(() => {
+    resetCelebrationState()
+    setPhase('entered')
+  }, [resetCelebrationState])
 
   const handleExploreMemories = useCallback(() => {
     setSelectedMemoryId(null)
@@ -317,6 +340,10 @@ export default function App() {
   }, [])
 
   const handleSelectDiscovery = useCallback((id) => {
+    if (typeof window !== 'undefined' && memoriesScrollRef.current) {
+      memoriesScrollRef.current.discoveryOriginScrollY =
+        window.scrollY || document.documentElement.scrollTop || 0
+    }
     setActiveDiscoveryId((prev) => (prev === id ? null : id))
     setDiscoveredStarIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
   }, [])
@@ -338,11 +365,12 @@ export default function App() {
 
   const handleScrollFocusBurst = useCallback((memoryId) => {
     if (!memoryId) return
-    setScrollFocusBurstTarget((prev) => ({ id: memoryId, signal: prev.signal + 1 }))
+    memoriesScrollRef.current.focusBurstId = memoryId
+    memoriesScrollRef.current.focusBurstSeq = (memoriesScrollRef.current.focusBurstSeq || 0) + 1
   }, [])
 
   const handleHeartTransformBurst = useCallback(() => {
-    setHeartTransformBurstSignal((prev) => prev + 1)
+    memoriesScrollRef.current.heartBurstSeq = (memoriesScrollRef.current.heartBurstSeq || 0) + 1
   }, [])
 
   const handleResetMemoriesView = useCallback(() => {
@@ -355,9 +383,57 @@ export default function App() {
   const handleContinueToLetter = useCallback(() => {
     setActiveDiscoveryId(null)
     setOrbitZoomEnabled(false)
+    setLetterStage('sealed')
     if (typeof window !== 'undefined') window.scrollTo(0, 0)
     setPhase('letter')
   }, [])
+
+  const handleStartOpenLetter = useCallback(() => {
+    setLetterStage((prev) => (prev === 'sealed' ? 'opening' : prev))
+  }, [])
+
+  const handleLetterOpenComplete = useCallback(() => {
+    setLetterStage('reading')
+  }, [])
+
+  const handleResetLetterSeal = useCallback(() => {
+    setLetterStage('sealed')
+  }, [])
+
+  const handleBackToMemoriesFromLetter = useCallback(() => {
+    setActiveDiscoveryId(null)
+    setOrbitZoomEnabled(false)
+    if (typeof window !== 'undefined') window.scrollTo(0, 0)
+    setPhase('memories')
+  }, [])
+
+  const handleOpenSurprise = useCallback(() => {
+    setPhase('surprise')
+    setPulseSignal((prev) => prev + 1)
+    setBurstSignal((prev) => prev + 1)
+  }, [])
+
+  const handleRevisitLetter = useCallback(() => {
+    setLetterStage('reading')
+    setPhase('letter')
+  }, [])
+
+  const handleCelebrateAgain = useCallback(() => {
+    resetCelebrationState()
+    setDiscoveredStarIds([])
+    setCameraPreset((prev) => ({ id: prev.id + 1, type: 'front' }))
+    setLetterStage('sealed')
+    memoriesScrollRef.current = {
+      progress: 0,
+      scrollY: 0,
+      focusBurstId: null,
+      focusBurstSeq: 0,
+      heartBurstSeq: 0,
+    }
+    if (typeof window !== 'undefined') window.scrollTo(0, 0)
+    setBurstSignal((prev) => prev + 1)
+    setPhase('opening')
+  }, [resetCelebrationState])
 
   const makeReveal = (delay, distance = 14) => {
     if (reducedMotion) {
@@ -385,10 +461,11 @@ export default function App() {
 
   const auraClassName = [
     'cosmos-heart-aura',
-    phase === 'entered' ? 'cosmos-heart-aura--entered' : '',
+    phase === 'entered' || phase === 'surprise' ? 'cosmos-heart-aura--entered' : '',
     phase === 'cake' ? 'cosmos-heart-aura--cake' : '',
     phase === 'cake' && wishMade ? 'cosmos-heart-aura--wished' : '',
     phase === 'memories' ? 'cosmos-heart-aura--memories' : '',
+    phase === 'letter' ? 'cosmos-heart-aura--letter' : '',
   ]
     .filter(Boolean)
     .join(' ')
@@ -400,9 +477,7 @@ export default function App() {
   const selectedMemoryIndex = selectedMemory
     ? MEMORIES.findIndex((m) => m.id === selectedMemory.id)
     : -1
-  const activeDiscovery = activeDiscoveryId
-    ? DISCOVERY_STARS.find((s) => s.id === activeDiscoveryId) ?? null
-    : null
+  const activeDiscovery = findDiscoveryById(activeDiscoveryId)
 
   return (
     <MotionConfig reducedMotion="user">
@@ -439,8 +514,6 @@ export default function App() {
           wishBurstSignal={wishBurstSignal}
           lastCutBurstSignal={lastCutBurstSignal}
           memoryBurstSignal={memoryBurstSignal}
-          scrollFocusBurstTarget={scrollFocusBurstTarget}
-          heartTransformBurstSignal={heartTransformBurstSignal}
           reducedMotion={reducedMotion}
           onHeartClick={handleHeartClick}
           onToggleCandle={handleToggleCandle}
@@ -448,6 +521,9 @@ export default function App() {
           onStrokeError={handleStrokeError}
           onSelectMemory={handleSelectMemory}
           onSelectDiscovery={handleSelectDiscovery}
+          letterStage={letterStage}
+          onStartOpenLetter={handleStartOpenLetter}
+          onLetterOpenComplete={handleLetterOpenComplete}
         />
 
         <main
@@ -550,7 +626,7 @@ export default function App() {
                         <motion.button
                           type="button"
                           className="universe-btn"
-                          onClick={handleStartCelebrate}
+                          onClick={handleOpenCelebrateQuiz}
                           whileTap={reducedMotion ? undefined : { scale: 0.97 }}
                         >
                           <span>Let&apos;s Celebrate Your Birthday</span>
@@ -580,57 +656,7 @@ export default function App() {
             </section>
           ) : phase === 'cake' ? (
             <section className="cake-scene-layout" aria-live="polite">
-                {/* Camera inspection preset bar */}
-                <div className="camera-bar-wrap">
-                  <div
-                    className="camera-toolbar"
-                    role="toolbar"
-                    aria-label="Cake camera view controls"
-                  >
-                    <button
-                      type="button"
-                      className="camera-tool-btn"
-                      onClick={() => handleCameraPreset('front')}
-                    >
-                      Front View
-                    </button>
-                    <button
-                      type="button"
-                      className="camera-tool-btn"
-                      onClick={() => handleCameraPreset('top')}
-                    >
-                      Top View
-                    </button>
-                    <button
-                      type="button"
-                      className="camera-tool-btn"
-                      onClick={() => handleCameraPreset('zoomIn')}
-                    >
-                      Zoom In
-                    </button>
-                    <button
-                      type="button"
-                      className="camera-tool-btn"
-                      onClick={() => handleCameraPreset('zoomOut')}
-                    >
-                      Zoom Out
-                    </button>
-                    <button
-                      type="button"
-                      className="camera-tool-btn"
-                      onClick={() => handleCameraPreset('reset')}
-                    >
-                      Reset View
-                    </button>
-                  </div>
-                  <p className="camera-hint">
-                    {cakeMode === 'cut'
-                      ? 'Drag the knife from the outer edge toward the centre twice'
-                      : 'Drag to explore · Scroll or pinch to zoom'}
-                  </p>
-                </div>
-
-              {/* Unobstructed central stage for the 3D cake */}
+              {/* Unobstructed central & upper stage for the 3D cake and wish banner */}
               <div className="cake-stage-spacer" aria-hidden="true" />
 
               <div className="cake-controls">
@@ -849,6 +875,7 @@ export default function App() {
               selectedFlipped={selectedFlipped}
               activeDiscovery={activeDiscovery}
               discoveredStarIds={discoveredStarIds}
+              memoriesScrollRef={memoriesScrollRef}
               orbitZoomEnabled={orbitZoomEnabled}
               reducedMotion={reducedMotion}
               onMemoriesScroll={handleMemoriesScroll}
@@ -867,43 +894,105 @@ export default function App() {
               onReturnToCake={handleReturnToCake}
               onContinueToLetter={handleContinueToLetter}
             />
+          ) : phase === 'letter' ? (
+            <LetterExperience
+              letterStage={letterStage}
+              reducedMotion={reducedMotion}
+              onStartOpen={handleStartOpenLetter}
+              onResetSeal={handleResetLetterSeal}
+              onBackToMemories={handleBackToMemoriesFromLetter}
+              onOpenSurprise={handleOpenSurprise}
+            />
           ) : (
-            <section className="letter-placeholder-layout" aria-live="polite">
-              <motion.div
-                className="letter-placeholder-card"
-                initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 14 }}
+            <section className="hero-column surprise-column" aria-live="polite">
+              <div className="heart-stage-spacer" aria-hidden="true" />
+
+              <motion.p
+                className="hero-eyebrow"
+                initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 8 }}
                 animate={{
                   opacity: 1,
                   y: 0,
                   transition: { duration: reducedMotion ? 0.2 : 0.45, ease: EASE_OUT_CINEMATIC },
                 }}
               >
-                <p className="hero-eyebrow">COMING NEXT · DAY 4</p>
-                <h1 className="memories-headline">My Letter</h1>
-                <p className="memories-subtitle">
-                  This final chapter is waiting to be written. You can return to our
-                  memories or revisit the birthday celebration anytime.
-                </p>
-                <div className="memories-actions">
-                  <button
-                    type="button"
-                    className="universe-btn memories-btn"
-                    onClick={() => setPhase('memories')}
-                  >
-                    <span>Back to Our Memories</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="universe-btn universe-btn--secondary memories-btn"
-                    onClick={handleReturnToCake}
-                  >
-                    <span>Back to Cake</span>
-                  </button>
-                </div>
+                {FINAL_SURPRISE_CONTENT.eyebrow}
+              </motion.p>
+
+              <motion.div
+                key="surprise-card"
+                className="hero-content-group"
+                initial="initial"
+                animate="animate"
+              >
+                <motion.h1
+                  className="hero-headline hero-headline--welcome"
+                  variants={makeReveal(0.08, 14)}
+                >
+                  <span className="headline-accent">{FINAL_SURPRISE_CONTENT.headline}</span>
+                </motion.h1>
+
+                <motion.p
+                  className="hero-subtitle hero-subtitle--welcome"
+                  variants={makeReveal(0.22, 10)}
+                >
+                  {FINAL_SURPRISE_CONTENT.supportingMessage}
+                </motion.p>
+
+                <motion.div
+                  className="hero-actions"
+                  variants={makeReveal(0.36, 10)}
+                >
+                  <div className="hero-button-stack">
+                    <motion.button
+                      type="button"
+                      className="universe-btn"
+                      onClick={handleCelebrateAgain}
+                      whileTap={reducedMotion ? undefined : { scale: 0.97 }}
+                    >
+                      <span>Celebrate Again</span>
+                      <span className="btn-glyph" aria-hidden="true">✨</span>
+                    </motion.button>
+
+                    <motion.button
+                      type="button"
+                      className="universe-btn universe-btn--secondary"
+                      onClick={handleRevisitLetter}
+                      whileTap={reducedMotion ? undefined : { scale: 0.97 }}
+                    >
+                      <span>Read My Letter Again 💌</span>
+                    </motion.button>
+                  </div>
+
+                  <div className="cake-subnav-row">
+                    <button
+                      type="button"
+                      className="cake-link-btn"
+                      onClick={handleBackToMemoriesFromLetter}
+                    >
+                      Back to Our Memories
+                    </button>
+                    <button
+                      type="button"
+                      className="cake-link-btn"
+                      onClick={handleReturnToCake}
+                    >
+                      Back to Cake
+                    </button>
+                  </div>
+                </motion.div>
               </motion.div>
             </section>
           )}
         </main>
+
+        <CelebrateQuizModal
+          open={phase === 'entered' && showCelebrateQuiz}
+          reducedMotion={reducedMotion}
+          onClose={handleCloseCelebrateQuiz}
+          onAnswerYes={handleHeartClick}
+          onComplete={handleStartCelebrate}
+        />
       </div>
     </MotionConfig>
   )

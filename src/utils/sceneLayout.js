@@ -99,3 +99,53 @@ export function getConstellationLayout(size) {
     cameraDistance: 11.6,
   }
 }
+
+/**
+ * Computes coordinated pixel & world dimensions for the Day 4 Love Letter scene
+ * so the 3D envelope, unfolded 3D parchment sheet, and HTML reading layer align
+ * cleanly across desktop, tablet, and narrow mobile viewports.
+ */
+export function getLetterLayout(viewport, size) {
+  const isDesktop = size.width >= 900
+  const isMobile = size.width < 768
+  const cameraDist = 7.6
+  const fovRad = (40 * Math.PI) / 180
+  const worldH = 2 * cameraDist * Math.tan(fovRad * 0.5)
+  const worldW = worldH * (size.width / Math.max(1, size.height))
+  const pxPerUnit = size.height / worldH
+
+  const sheetPxW = isDesktop
+    ? Math.min(620, Math.round(size.width * 0.54))
+    : Math.min(440, Math.max(280, size.width - 28))
+
+  const sheetPxH = isDesktop
+    ? Math.min(548, Math.max(380, size.height - 208))
+    : Math.min(510, Math.max(300, size.height - 224))
+
+  const sheetWorldW = sheetPxW / pxPerUnit
+  const sheetWorldH = sheetPxH / pxPerUnit
+
+  const envelopeScale = isDesktop
+    ? Math.min(1.06, worldW * 0.14, worldH * 0.22)
+    : Math.min(0.84, (worldW * 0.72) / 3.05, worldH * 0.2)
+
+  const sheetOffsetX = isDesktop ? Math.min(0.36, worldW * 0.04) : 0
+  // Match .letter-sheet-anchor top clearance padding (~20px desktop / ~24px mobile downward screen shift)
+  const sheetOffsetY = (isDesktop ? -20 : -24) / pxPerUnit
+
+  return {
+    isDesktop,
+    isMobile,
+    worldW,
+    worldH,
+    pxPerUnit,
+    sheetPxW,
+    sheetPxH,
+    sheetWorldW,
+    sheetWorldH,
+    sheetOffsetX,
+    sheetOffsetY,
+    sheetShiftPx: Math.round(sheetOffsetX * pxPerUnit),
+    envelopeScale,
+  }
+}

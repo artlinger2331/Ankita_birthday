@@ -214,8 +214,17 @@ export default function CosmicHeartRibbons({
   const streamGeoRef = useRef(null)
   const streamMatRef = useRef(null)
   const starRefs = useRef([])
+  const selectionPulseRef = useRef(0)
+  const prevSelectionRef = useRef(selectedMemoryId)
 
   const hasSelection = Boolean(selectedMemoryId)
+
+  useEffect(() => {
+    if (selectedMemoryId && selectedMemoryId !== prevSelectionRef.current) {
+      selectionPulseRef.current = 1
+    }
+    prevSelectionRef.current = selectedMemoryId
+  }, [selectedMemoryId])
   const ribbonScale = cardScale * (isMobile ? 0.094 : 0.102)
   const centerY = offsetY + (isMobile ? 0.5 : 0.48)
   const baseZ = -1.62
@@ -371,18 +380,26 @@ export default function CosmicHeartRibbons({
   const tempVecRef = useRef(new THREE.Vector3())
 
   useFrame((state, delta) => {
+    if (typeof document !== 'undefined' && document.hidden) return
     const safeDelta = Math.min(delta, 0.05)
     const p = memoriesScrollRef?.current?.progress ?? 0
     const timeline = getChapterTimelineState(p)
     const t = state.clock.elapsedTime
 
-    // Arrival overview -> softened aura during closeups -> radiant Heart Formation & Finale
+    if (selectionPulseRef.current > 0.001) {
+      selectionPulseRef.current = Math.max(0, selectionPulseRef.current - safeDelta * 0.72)
+    } else {
+      selectionPulseRef.current = 0
+    }
+    const selPulse = selectionPulseRef.current
+
+    // Arrival overview -> gently highlighted warm aura on photo selection -> radiant Heart Formation & Finale
     const heroVis = timeline.arrivalWeight * 0.82
     const orbitBase = 0.28 + timeline.heartFormationWeight * 0.38
     const finaleRise = timeline.finaleWeight
     let targetIntensity = Math.max(heroVis, orbitBase) + finaleRise * 0.56
     if (hasSelection) {
-      targetIntensity = 0.18
+      targetIntensity = 0.54 + selPulse * 0.24
     }
 
     for (let i = 0; i < ribbonLayers.length; i++) {
@@ -410,14 +427,15 @@ export default function CosmicHeartRibbons({
     }
 
     if (groupRef.current) {
-      const targetScale = 0.96 + timeline.heartFormationWeight * 0.11 + finaleRise * 0.08
+      const finaleSettle = Math.min(1, Math.max(0, (p - 0.94) / 0.06))
+      const targetScale = 0.96 + timeline.heartFormationWeight * 0.11 + finaleRise * 0.08 + (hasSelection ? 0.025 : 0)
       const nextScale = THREE.MathUtils.damp(groupRef.current.scale.x, targetScale, 8, safeDelta)
       groupRef.current.scale.setScalar(nextScale)
       groupRef.current.rotation.y = reducedMotion
         ? 0
         : THREE.MathUtils.damp(
           groupRef.current.rotation.y,
-          Math.sin(t * 0.24) * 0.055 * (0.5 + finaleRise * 0.5),
+          Math.sin(t * 0.24) * 0.055 * (0.5 + finaleRise * 0.5) * (1 - finaleSettle * 0.68),
           3.5,
           safeDelta,
         )
@@ -446,7 +464,9 @@ export default function CosmicHeartRibbons({
       if (!reducedMotion) streamMatRef.current.uniforms.uTime.value = t
       streamMatRef.current.uniforms.uOpacity.value = THREE.MathUtils.damp(
         streamMatRef.current.uniforms.uOpacity.value,
-        hasSelection ? 0.16 : THREE.MathUtils.clamp(targetIntensity * 0.72, 0.3, 0.95),
+        hasSelection
+          ? 0.46 + selPulse * 0.22
+          : THREE.MathUtils.clamp(targetIntensity * 0.72, 0.3, 0.95),
         4.2,
         safeDelta,
       )
@@ -456,13 +476,15 @@ export default function CosmicHeartRibbons({
     for (let i = 0; i < anchorPoints.length; i++) {
       const star = starRefs.current[i]
       if (!star) continue
-      const op = hasSelection ? 0.22 : THREE.MathUtils.clamp(targetIntensity * 0.85, 0.35, 0.96)
+      const op = hasSelection
+        ? 0.62 + selPulse * 0.26
+        : THREE.MathUtils.clamp(targetIntensity * 0.85, 0.35, 0.96)
       if (star.material) {
         star.material.opacity = THREE.MathUtils.damp(star.material.opacity, op, 4.5, safeDelta)
       }
       if (!reducedMotion) {
         const pulse = 0.88 + Math.sin(t * 2.1 + i * 1.15) * 0.16
-        star.scale.setScalar(anchorPoints[i].scale * pulse * (0.85 + finaleRise * 0.28))
+        star.scale.setScalar(anchorPoints[i].scale * pulse * (0.85 + finaleRise * 0.28 + (hasSelection ? 0.12 : 0)))
       }
     }
   })

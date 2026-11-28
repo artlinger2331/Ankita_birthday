@@ -188,6 +188,7 @@ export default function CelestialAstrolabe({
   const baseZ = -1.72
 
   useFrame((state, delta) => {
+    if (typeof document !== 'undefined' && document.hidden) return
     const safeDelta = Math.min(delta, 0.05)
     const t = state.clock.elapsedTime
     const p = memoriesScrollRef?.current?.progress ?? 0
@@ -203,30 +204,32 @@ export default function CelestialAstrolabe({
     }
 
     if (rootRef.current) {
-      const midRecess = Math.max(timeline.momentsWeight, timeline.soloWeight, timeline.worldWeight)
-      const dropY = midRecess * (1 - timeline.heartFormationWeight) * 0.62
-      const targetY = baseY - dropY + finaleProm * 0.08
-      const targetScale = baseScale * (0.86 + prominence * 0.16)
+      // Keep platform anchored stably in 3D world space so camera travel shifts its perspective naturally
+      const targetY = baseY + finaleProm * 0.06
+      const targetScale = baseScale * (0.94 + finaleProm * 0.08)
       rootRef.current.position.y = THREE.MathUtils.damp(rootRef.current.position.y, targetY, 8.5, safeDelta)
       const nextS = THREE.MathUtils.damp(rootRef.current.scale.x, targetScale, 8.5, safeDelta)
       rootRef.current.scale.setScalar(nextS)
     }
 
     if (!reducedMotion) {
+      const finaleSettle = Math.min(1, Math.max(0, (p - 0.94) / 0.06))
+      const spinCalm = 1 - finaleSettle * 0.72
       const scrollRot = p * 0.95
       if (dialGroupRef.current) {
-        dialGroupRef.current.rotation.y = t * 0.048 + scrollRot
+        dialGroupRef.current.rotation.y = t * 0.048 * spinCalm + scrollRot
       }
       if (midRingRef.current) {
-        midRingRef.current.rotation.y = -t * 0.072 - scrollRot * 0.7
+        midRingRef.current.rotation.y = -t * 0.072 * spinCalm - scrollRot * 0.7
       }
       if (gimbalRef.current) {
-        gimbalRef.current.rotation.z = Math.sin(t * 0.32) * 0.06 + (p - 0.5) * 0.08
-        gimbalRef.current.rotation.y = t * 0.055 - scrollRot * 0.5
+        gimbalRef.current.rotation.z =
+          Math.sin(t * 0.32) * 0.06 * spinCalm + (p - 0.5) * 0.08
+        gimbalRef.current.rotation.y = t * 0.055 * spinCalm - scrollRot * 0.5
       }
       if (crystalRef.current) {
-        crystalRef.current.rotation.y += safeDelta * 0.38
-        crystalRef.current.position.y = 0.24 + Math.sin(t * 1.55) * 0.025
+        crystalRef.current.rotation.y += safeDelta * 0.38 * spinCalm
+        crystalRef.current.position.y = 0.24 + Math.sin(t * 1.55) * 0.025 * spinCalm
       }
     }
 
@@ -324,7 +327,7 @@ export default function CelestialAstrolabe({
         />
       </mesh>
 
-      {/* 4 Architectural brass-violet cardinal bracket lugs */}
+      {/* 4 Architectural rose-gold-violet cardinal bracket lugs */}
       {[0, Math.PI / 2, Math.PI, Math.PI * 1.5].map((ang, idx) => (
         <mesh
           key={`plinth-lug-${idx}`}
@@ -333,11 +336,11 @@ export default function CelestialAstrolabe({
         >
           <boxGeometry args={[0.12, 0.055, 0.14]} />
           <meshStandardMaterial
-            color="#352B62"
-            metalness={0.86}
-            roughness={0.25}
-            emissive="#873D83"
-            emissiveIntensity={0.14}
+            color="#8e6b86"
+            metalness={0.88}
+            roughness={0.22}
+            emissive="#5c2d56"
+            emissiveIntensity={0.1}
           />
         </mesh>
       ))}
