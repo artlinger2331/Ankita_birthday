@@ -2888,3 +2888,65 @@
     flex: 1 1 110px;
   }
 }
+
+/* ==========================================================================
+   Persistent Romantic Soundtrack Toggle
+   ========================================================================== */
+
+.music-toggle-pill {
+  position: fixed;
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  z-index: 35;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 0.36rem 0.78rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 138, 214, 0.34);
+  background: rgba(18, 12, 34, 0.76);
+  color: var(--color-starlight);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px -10px rgba(6, 4, 18, 0.85);
+  transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease, opacity 0.2s ease;
+}
+
+.music-toggle-pill:hover {
+  border-color: rgba(255, 138, 214, 0.64);
+  color: #fff;
+}
+
+.music-toggle-pill--muted {
+  opacity: 0.68;
+  border-color: rgba(200, 191, 217, 0.24);
+}
+
+.music-toggle-icon {
+  color: var(--color-heart-pink);
+  font-size: 0.92rem;
+  line-height: 1;
+}
+
+.music-toggle-pill--muted .music-toggle-icon {
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 767px) {
+  .music-toggle-pill {
+    bottom: auto;
+    top: max(4.1rem, calc(env(safe-area-inset-top) + 3.6rem));
+    right: max(0.7rem, env(safe-area-inset-right));
+    padding: 0.3rem 0.58rem;
+    min-height: 32px;
+  }
+
+  .music-toggle-label {
+    display: none;
+  }
+}

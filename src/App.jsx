@@ -3,6 +3,7 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { validateAndSubtractWedge, TWO_PI, normalizePhi } from './utils/cakeGeometry.js'
 import { MEMORIES, findDiscoveryById } from './data/memories.js'
 import { FINAL_SURPRISE_CONTENT } from './data/letter.js'
+import { romanticSoundtrack } from './utils/romanticMusic.js'
 import GalaxyScene from './components/GalaxyScene.jsx'
 import CelebrateQuizModal from './components/CelebrateQuizModal.jsx'
 import LetterExperience from './components/LetterExperience.jsx'
@@ -82,6 +83,9 @@ export default function App() {
   const wishTimerRef = useRef(null)
   const lastLightBurstRef = useRef(0)
   const reducedMotion = usePrefersReducedMotion()
+  const [soundtrackState, setSoundtrackState] = useState(() => romanticSoundtrack.getState())
+
+  useEffect(() => romanticSoundtrack.subscribe(setSoundtrackState), [])
 
   const litCount = candlesLit.reduce((sum, isLit) => sum + (isLit ? 1 : 0), 0)
   const allLit = litCount === 5
@@ -119,9 +123,14 @@ export default function App() {
   }, [clearWishTimer])
 
   const handleEnterUniverse = useCallback(() => {
+    romanticSoundtrack.start()
     setPulseSignal((prev) => prev + 1)
     setBurstSignal((prev) => prev + 1)
     setPhase('entered')
+  }, [])
+
+  const handleToggleMusic = useCallback(() => {
+    romanticSoundtrack.toggleMute()
   }, [])
 
   const handleReturnOpening = useCallback(() => {
@@ -993,6 +1002,24 @@ export default function App() {
           onAnswerYes={handleHeartClick}
           onComplete={handleStartCelebrate}
         />
+
+        {soundtrackState.started ? (
+          <button
+            type="button"
+            className={`music-toggle-pill ${soundtrackState.isMuted ? 'music-toggle-pill--muted' : ''}`}
+            onClick={handleToggleMusic}
+            aria-label={soundtrackState.isMuted ? 'Unmute romantic music' : 'Mute romantic music'}
+            aria-pressed={!soundtrackState.isMuted}
+            title={soundtrackState.isMuted ? 'Turn music on' : 'Mute music'}
+          >
+            <span className="music-toggle-icon" aria-hidden="true">
+              {soundtrackState.isMuted ? '🔇' : '♪'}
+            </span>
+            <span className="music-toggle-label">
+              {soundtrackState.isMuted ? 'Muted' : 'Music'}
+            </span>
+          </button>
+        ) : null}
       </div>
     </MotionConfig>
   )
