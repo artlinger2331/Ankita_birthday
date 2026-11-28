@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { getCakeLayout } from '../utils/sceneLayout.js'
+import { playBalloonPopSound } from '../utils/soundEffects.js'
 import WishBirthdayText3D from './WishBirthdayText3D.jsx'
 
 const DOME_VERTEX = /* glsl */ `
@@ -193,66 +194,6 @@ const SPARK_LIFETIME = 0.96
 const PUFF_DURATION = 0.28
 const RESPAWN_DELAY = 7.5
 const RESPAWN_RISE_DURATION = 1.65
-
-let sharedPopAudioCtx = null
-
-/**
- * Synthesizes a crisp acoustic balloon pop (air-pressure thump + latex snap)
- * directly from the user's tap/click gesture with graceful fallback.
- */
-function playBalloonPopSound() {
-  if (typeof window === 'undefined') return
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext
-    if (!AudioCtx) return
-    if (!sharedPopAudioCtx) {
-      sharedPopAudioCtx = new AudioCtx()
-    }
-    const ctx = sharedPopAudioCtx
-    if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {})
-    }
-
-    const now = ctx.currentTime
-
-    // 1. Sub-bass pressure wave thump
-    const thumpOsc = ctx.createOscillator()
-    const thumpGain = ctx.createGain()
-    thumpOsc.type = 'sine'
-    thumpOsc.frequency.setValueAtTime(195, now)
-    thumpOsc.frequency.exponentialRampToValueAtTime(38, now + 0.075)
-    thumpGain.gain.setValueAtTime(0.42, now)
-    thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09)
-    thumpOsc.connect(thumpGain)
-    thumpGain.connect(ctx.destination)
-    thumpOsc.start(now)
-    thumpOsc.stop(now + 0.095)
-
-    // 2. Band-passed noise snap of tearing rubber
-    const sampleCount = Math.floor(ctx.sampleRate * 0.085)
-    const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate)
-    const data = buffer.getChannelData(0)
-    for (let i = 0; i < sampleCount; i++) {
-      const env = Math.pow(1 - i / sampleCount, 2.2)
-      data[i] = (Math.random() * 2 - 1) * env
-    }
-    const noiseSrc = ctx.createBufferSource()
-    noiseSrc.buffer = buffer
-    const filter = ctx.createBiquadFilter()
-    filter.type = 'bandpass'
-    filter.frequency.setValueAtTime(1050, now)
-    filter.Q.setValueAtTime(0.85, now)
-    const noiseGain = ctx.createGain()
-    noiseGain.gain.setValueAtTime(0.55, now)
-    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.085)
-    noiseSrc.connect(filter)
-    filter.connect(noiseGain)
-    noiseGain.connect(ctx.destination)
-    noiseSrc.start(now)
-  } catch {
-    // AudioContext blocked or unsupported; visual pop proceeds cleanly
-  }
-}
 
 function seeded(index, salt) {
   const x = Math.sin(index * 12.9898 + salt * 78.233) * 43758.5453
