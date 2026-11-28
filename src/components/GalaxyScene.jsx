@@ -315,9 +315,22 @@ function CameraController({
   const lastOrbitZoomRef = useRef(orbitZoomEnabled)
 
   const cameraState = useThree((state) => state.camera)
+  const gl = useThree((state) => state.gl)
   const size = useThree((state) => state.size)
   const isCoarsePointer = size.width < 900
   const isMobileViewport = size.width < 768
+
+  // OrbitControls mutates canvas touchAction to 'none' on connect and never restores it on disable.
+  useEffect(() => {
+    const dom = gl?.domElement
+    if (!dom) return
+    dom.style.touchAction =
+      phase === 'memories' && !orbitZoomEnabled && !selectedMemoryId
+        ? 'pan-y'
+        : phase === 'cake' || phase === 'memories'
+          ? 'none'
+          : 'manipulation'
+  }, [gl, phase, orbitZoomEnabled, selectedMemoryId])
 
   // Resolve a card's exact GSAP-timeline-synchronized 3D world position when clicking/focusing
   const getActiveCardPosition = useCallback(

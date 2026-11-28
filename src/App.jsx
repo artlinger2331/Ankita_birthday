@@ -389,6 +389,7 @@ export default function App() {
     setSelectedMemoryId(null)
     setSelectedFlipped(false)
     setActiveDiscoveryId(null)
+    setOrbitZoomEnabled(false)
     setMemoriesResetSignal((prev) => prev + 1)
   }, [])
 

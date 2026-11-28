@@ -2570,6 +2570,11 @@
     flex-wrap: wrap;
   }
 
+  .memories-top-tools .memories-mini-btn {
+    min-height: 36px;
+    padding: 0.36rem 0.72rem;
+  }
+
   .memory-panel-topbar .memories-mini-btn {
     min-height: 40px;
     padding: 0.42rem 0.72rem;

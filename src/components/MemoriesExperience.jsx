@@ -100,7 +100,12 @@ export default function MemoriesExperience({
   const activeDiscoveryRef = useRef(activeDiscovery)
   const discoveryScrollTopRef = useRef(0)
   const onCloseDiscoveryRef = useRef(onCloseDiscovery)
+  const orbitZoomRef = useRef(orbitZoomEnabled)
   const discoveryToastRef = useRef(null)
+
+  useEffect(() => {
+    orbitZoomRef.current = orbitZoomEnabled
+  }, [orbitZoomEnabled])
 
   useLayoutEffect(() => {
     const st = latestTimelineStateRef.current
