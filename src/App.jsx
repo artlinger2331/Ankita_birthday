@@ -4,6 +4,7 @@ import { validateAndSubtractWedge, TWO_PI, normalizePhi } from './utils/cakeGeom
 import { MEMORIES, findDiscoveryById } from './data/memories.js'
 import { FINAL_SURPRISE_CONTENT } from './data/letter.js'
 import { romanticSoundtrack } from './utils/romanticMusic.js'
+import { playCandleMagicSound, playMakeWishSound } from './utils/soundEffects.js'
 import GalaxyScene from './components/GalaxyScene.jsx'
 import CelebrateQuizModal from './components/CelebrateQuizModal.jsx'
 import LetterExperience from './components/LetterExperience.jsx'
@@ -174,6 +175,7 @@ export default function App() {
     const now = performance.now()
     if (allLit || now - lastLightBurstRef.current < 400) return
     lastLightBurstRef.current = now
+    playCandleMagicSound()
     setCandlesLit([true, true, true, true, true])
     setLightAllBurstSignal((sig) => sig + 1)
   }, [allLit])
@@ -181,6 +183,7 @@ export default function App() {
   const handleMakeAWish = useCallback(() => {
     if (!allLit || wishMade || wishAnimating) return
     clearWishTimer()
+    playMakeWishSound()
     setWishAnimating(true)
     setWishMade(true)
     setWishBurstSignal((prev) => prev + 1)

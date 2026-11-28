@@ -1,3 +1,9 @@
+import {
+  playEnvelopeAndLetterOpenSound,
+  playHeartBurnMagicSound,
+  playTouchStarSound,
+} from '../../utils/soundEffects.js'
+
 /**
  * Isolated state store dedicated exclusively to the Love Letter page so
  * `LoveLetter3D` (WebGL) and `LetterExperience` (HTML overlay) stay tightly
@@ -47,6 +53,19 @@ export function resetLetterSession(startStage = 'intro') {
 
 export function setLetterSubStage(nextSubStage) {
   if (state.subStage === nextSubStage) return
+  const prevSubStage = state.subStage
+
+  if (prevSubStage === 'intro' && nextSubStage === 'intro_constellation') {
+    playTouchStarSound()
+  } else if (prevSubStage === 'envelope' && nextSubStage === 'opening') {
+    const reduced =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+    playEnvelopeAndLetterOpenSound({ reducedMotion: reduced })
+  } else if (prevSubStage === 'finale' && nextSubStage === 'finale_incinerate') {
+    playHeartBurnMagicSound()
+  }
+
   state = {
     ...state,
     subStage: nextSubStage,

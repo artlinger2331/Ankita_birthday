@@ -51,6 +51,9 @@ class RomanticSoundtrackEngine {
     this.masterGain = null
     this.dryBus = null
     this.wetBus = null
+    this.sfxGain = null
+    this.sfxDryBus = null
+    this.sfxWetBus = null
     this.schedulerId = null
     this.isPlaying = false
     this.isMuted = false
@@ -94,9 +97,21 @@ class RomanticSoundtrackEngine {
     dryBus.gain.value = 0.72
     dryBus.connect(masterGain)
 
+    // Shared SFX bus respects mute toggle even before or independently of music playback
+    const sfxGain = ctx.createGain()
+    sfxGain.gain.setValueAtTime(this.isMuted ? 0.0001 : 1.0, ctx.currentTime)
+    sfxGain.connect(ctx.destination)
+
+    const sfxDryBus = ctx.createGain()
+    sfxDryBus.gain.value = 0.92
+    sfxDryBus.connect(sfxGain)
+
     // Soft studio hall impulse response reverb (2.8s warm stereo tail)
     const wetBus = ctx.createGain()
     wetBus.gain.value = 0.44
+    const sfxWetBus = ctx.createGain()
+    sfxWetBus.gain.value = 0.48
+
     const convolver = ctx.createConvolver()
     const rate = ctx.sampleRate
     const irLen = Math.floor(rate * 2.8)
@@ -110,19 +125,47 @@ class RomanticSoundtrackEngine {
     }
     convolver.buffer = irBuf
 
-    const wetFilter = ctx.createBiquadFilter()
-    wetFilter.type = 'lowpass'
-    wetFilter.frequency.value = 3400
-
+    const musicWetFilter = ctx.createBiquadFilter()
+    musicWetFilter.type = 'lowpass'
+    musicWetFilter.frequency.value = 3400
     wetBus.connect(convolver)
-    convolver.connect(wetFilter)
-    wetFilter.connect(masterGain)
+    convolver.connect(musicWetFilter)
+    musicWetFilter.connect(masterGain)
+
+    const sfxConvolver = ctx.createConvolver()
+    sfxConvolver.buffer = irBuf
+    const sfxWetFilter = ctx.createBiquadFilter()
+    sfxWetFilter.type = 'lowpass'
+    sfxWetFilter.frequency.value = 4200
+    sfxWetBus.connect(sfxConvolver)
+    sfxConvolver.connect(sfxWetFilter)
+    sfxWetFilter.connect(sfxGain)
 
     this.ctx = ctx
     this.masterGain = masterGain
     this.dryBus = dryBus
     this.wetBus = wetBus
+    this.sfxGain = sfxGain
+    this.sfxDryBus = sfxDryBus
+    this.sfxWetBus = sfxWetBus
     return true
+  }
+
+  getSfxNodes() {
+    try {
+      if (!this.ensureGraph() || !this.ctx || !this.sfxDryBus || !this.sfxWetBus) return null
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {})
+      }
+      if (this.isMuted) return null
+      return {
+        ctx: this.ctx,
+        dryDest: this.sfxDryBus,
+        wetDest: this.sfxWetBus,
+      }
+    } catch {
+      return null
+    }
   }
 
   playFeltPianoNote(midi, when, durationSec, velocity = 0.75, pan = 0) {
@@ -154,7 +197,6 @@ class RomanticSoundtrackEngine {
     env.gain.exponentialRampToValueAtTime(0.0001, when + durationSec)
     env.connect(voiceFilter)
 
-    // Fundamental + soft octave overtone for felt acoustic piano body
     const osc1 = ctx.createOscillator()
     osc1.type = 'sine'
     osc1.frequency.setValueAtTime(freq, when)
@@ -222,7 +264,6 @@ class RomanticSoundtrackEngine {
         this.playWarmStringPad(bar.pad, stepTime, STEP_SEC * 6)
       }
 
-      // Gentle rolling left-hand arpeggio
       const arpNote = bar.arp[stepInBar]
       if (arpNote) {
         const arpPan = ((arpNote - 60) / 24) * 0.32 - 0.12
@@ -230,7 +271,6 @@ class RomanticSoundtrackEngine {
         this.playFeltPianoNote(arpNote, stepTime, STEP_SEC * 3.1, arpVel, arpPan)
       }
 
-      // Right-hand romantic melody notes aligned to fractional step offsets in bar
       for (let i = 0; i < bar.mel.length; i++) {
         const [beatOffset, noteMidi, beatLen, vel] = bar.mel[i]
         const wholeStep = Math.floor(beatOffset)
@@ -270,6 +310,10 @@ class RomanticSoundtrackEngine {
       this.masterGain.gain.cancelScheduledValues(now)
       this.masterGain.gain.setValueAtTime(Math.max(0.0001, this.masterGain.gain.value), now)
       this.masterGain.gain.linearRampToValueAtTime(0.88, now + 0.85)
+      if (this.sfxGain) {
+        this.sfxGain.gain.cancelScheduledValues(now)
+        this.sfxGain.gain.setValueAtTime(1.0, now)
+      }
 
       this.nextStepTime = now + 0.06
       this.scheduleLookahead()
@@ -296,6 +340,11 @@ class RomanticSoundtrackEngine {
     this.masterGain.gain.cancelScheduledValues(now)
     this.masterGain.gain.setValueAtTime(Math.max(0.0001, this.masterGain.gain.value), now)
     this.masterGain.gain.linearRampToValueAtTime(this.isMuted ? 0.0001 : 0.88, now + 0.35)
+    if (this.sfxGain) {
+      this.sfxGain.gain.cancelScheduledValues(now)
+      this.sfxGain.gain.setValueAtTime(Math.max(0.0001, this.sfxGain.gain.value), now)
+      this.sfxGain.gain.linearRampToValueAtTime(this.isMuted ? 0.0001 : 1.0, now + 0.15)
+    }
     this.emit()
   }
 }
