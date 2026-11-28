@@ -1,142 +1,60 @@
 /**
- * Multi-movement procedural romantic mashup soundtrack.
- * Transitions smoothly between distinct musical arrangements on every page:
- *  - 'entered':  Starlight Crush Mashup (dreamy Rhodes, guitar plucks, lo-fi snap groove)
- *  - 'cake':     Birthday Joy Medley (Happy Birthday + sweet romantic pop-chime mashup)
- *  - 'memories': Nostalgic Love Medley (expressive singing flute lead, acoustic plucks, lush pads)
- *  - 'letter':   Midnight Velvet Serenade (intimate nylon guitar + velvet Rhodes + celesta duet)
- *  - 'surprise': Endless Universe Finale (radiant celebratory pop-orchestral mashup)
+ * Self-contained procedural romantic soundtrack (warm felt piano, lush string pad,
+ * delicate celesta sparkles, and generated stereo hall reverb) in F major (72 BPM, 6/8).
+ * Zero external audio files or network requests required; unlocks cleanly on user click.
  */
 
+const MIDI_BASE_A4 = 440
 function midiToFreq(midi) {
-  if (!Number.isFinite(midi)) return 440
-  return 440 * Math.pow(2, (midi - 69) / 12)
+  return MIDI_BASE_A4 * Math.pow(2, (midi - 69) / 12)
 }
 
+// Note constants for clarity in musical phrasing (F major / D minor ballad)
 const N = {
-  C2: 36, Cs2: 37, D2: 38, Eb2: 39, E2: 40, F2: 41, Fs2: 42, G2: 43, Ab2: 44, A2: 45, Bb2: 46, B2: 47,
-  C3: 48, Cs3: 49, D3: 50, Eb3: 51, E3: 52, F3: 53, Fs3: 54, G3: 55, Ab3: 56, A3: 57, Bb3: 58, B3: 59,
-  C4: 60, Cs4: 61, D4: 62, Eb4: 63, E4: 64, F4: 65, Fs4: 66, G4: 67, Ab4: 68, A4: 69, Bb4: 70, B4: 71,
-  C5: 72, Cs5: 73, D5: 74, Eb5: 75, E5: 76, F5: 77, Fs5: 78, G5: 79, Ab5: 80, A5: 81, Bb5: 82, B5: 83,
-  C6: 84, Cs6: 85, D6: 86, Eb6: 87, E6: 88, F6: 89, Fs6: 90, G6: 91,
+  Bb2: 46, C3: 48, D3: 50, E3: 52, F3: 53, G3: 55, A3: 57, Bb3: 58,
+  C4: 60, D4: 62, E4: 64, F4: 65, G4: 67, A4: 69, Bb4: 70,
+  C5: 72, D5: 74, E5: 76, F5: 77, G5: 79, A5: 81, Bb5: 82, C6: 84,
 }
 
-// 8 steps per bar (eighth-note groove grid: steps 0..7)
-const SCENE_SCORES = {
-  entered: {
-    label: 'Starlight Mashup',
-    stepSec: 60 / 176, // 88 BPM upbeat dreamy pop groove
-    groove: 'lofi',
-    leadVoice: 'singing',
-    bars: [
-      // Part A: Dreamy romantic hook (Dmaj7 -> E6 -> C#m7 -> F#m7)
-      { bass: N.D2, chord: [N.D3, N.Fs3, N.A3, N.Cs4], arp: [N.D4, N.A4, N.Cs5, N.Fs5, N.Cs5, N.A4, N.E5, N.Cs5], mel: [[0, N.Fs5, 2.5], [2.5, N.E5, 1.5], [4, N.Cs5, 2.5], [6.5, N.A4, 1.5]] },
-      { bass: N.E2, chord: [N.E3, N.Ab3, N.B3, N.Cs4], arp: [N.E4, N.B4, N.E5, N.Ab5, N.E5, N.B4, N.Cs5, N.B4], mel: [[0, N.B4, 2], [2, N.Cs5, 2], [4, N.E5, 3], [7, N.Fs5, 1]] },
-      { bass: N.Cs3, chord: [N.Cs3, N.E3, N.Ab3, N.B3], arp: [N.Cs4, N.Ab4, N.B4, N.E5, N.B4, N.Ab4, N.E5, N.B4], mel: [[0, N.Ab5, 2.5], [2.5, N.Fs5, 1.5], [4, N.E5, 2], [6, N.Cs5, 2]] },
-      { bass: N.Fs3, chord: [N.Fs3, N.A3, N.Cs4, N.E4], arp: [N.Fs4, N.Cs5, N.E5, N.A5, N.E5, N.Cs5, N.A4, N.Cs5], mel: [[0, N.Cs5, 3], [3, N.B4, 1.5], [4.5, N.A4, 3.5]] },
-      // Part B: Mashup lift chorus (Dmaj7 -> E -> A -> E/G#)
-      { bass: N.D2, chord: [N.D3, N.A3, N.Cs4, N.Fs4], arp: [N.D4, N.Fs4, N.A4, N.Cs5, N.D5, N.Cs5, N.A4, N.Fs4], mel: [[0, N.A5, 2], [2, N.Ab5, 2], [4, N.Fs5, 2], [6, N.E5, 2]] },
-      { bass: N.E2, chord: [N.E3, N.Ab3, N.B3, N.E4], arp: [N.E4, N.B4, N.E5, N.Ab5, N.Fs5, N.E5, N.B4, N.Ab4], mel: [[0, N.Ab5, 2.5], [2.5, N.E5, 1.5], [4, N.B4, 2], [6, N.E5, 2]] },
-      { bass: N.A2, chord: [N.A3, N.Cs4, N.E4, N.A4], arp: [N.A4, N.E5, N.A5, N.Cs6, N.A5, N.E5, N.Cs5, N.E5], mel: [[0, N.A5, 3], [3, N.Cs6, 2], [5, N.B5, 3]] },
-      { bass: N.Ab2, chord: [N.Ab3, N.B3, N.E4, N.Ab4], arp: [N.Ab4, N.E5, N.Ab5, N.B5, N.Ab5, N.E5, N.B4, N.E5], mel: [[0, N.Ab5, 2.5], [3, N.Fs5, 2], [5, N.E5, 3]] },
-    ],
-  },
+const STEP_SEC = 60 / 108 // ~0.555s per eighth-note beat in a gentle 6/8 ballad sway
 
-  cake: {
-    label: 'Birthday Medley',
-    stepSec: 60 / 192, // 96 BPM joyful celebration pop-chime groove
-    groove: 'party',
-    leadVoice: 'chime',
-    bars: [
-      // Bars 1-4: Recognizable "Happy Birthday" mashup in bright C major pop groove
-      { bass: N.C3, chord: [N.C4, N.E4, N.G4], arp: [N.C4, N.G4, N.E5, N.G4, N.C5, N.G4, N.E4, N.G4], mel: [[0, N.G4, 1], [1, N.G4, 1], [2, N.A4, 2], [4, N.G4, 2], [6, N.C5, 2]] },
-      { bass: N.G2, chord: [N.G3, N.B3, N.D4, N.F4], arp: [N.G3, N.D4, N.B4, N.F4, N.D5, N.B4, N.G4, N.D4], mel: [[0, N.B4, 3.5], [4, N.G4, 1], [5, N.G4, 1], [6, N.A4, 2]] },
-      { bass: N.C3, chord: [N.C4, N.E4, N.G4, N.Bb4], arp: [N.C4, N.G4, N.C5, N.E5, N.C5, N.G4, N.E5, N.C5], mel: [[0, N.G4, 2], [2, N.D5, 2], [4, N.C5, 3], [7, N.G4, 1]] },
-      { bass: N.F2, chord: [N.F3, N.A3, N.C4, N.E4], arp: [N.F4, N.C5, N.A4, N.E5, N.C5, N.A4, N.F4, N.C5], mel: [[0, N.G4, 1], [1, N.G5, 2], [3, N.E5, 2], [5, N.C5, 1.5], [6.5, N.B4, 1.5]] },
-      { bass: N.G2, chord: [N.F3, N.A3, N.C4, N.G4], arp: [N.G4, N.D5, N.F5, N.D5, N.C5, N.B4, N.G4, N.D4], mel: [[0, N.A4, 2], [2, N.F5, 1], [3, N.F5, 1], [4, N.E5, 2], [6, N.C5, 2]] },
-      { bass: N.C3, chord: [N.C4, N.E4, N.G4, N.C5], arp: [N.C4, N.G4, N.E5, N.G5, N.E5, N.C5, N.G4, N.E4], mel: [[0, N.D5, 2], [2, N.C5, 4], [6, N.E5, 2]] },
-      // Bars 7-8: Romantic sweet hook blend (Fmaj7 -> G6 -> Cmaj7)
-      { bass: N.F2, chord: [N.F3, N.A3, N.C4, N.E4], arp: [N.F4, N.A4, N.C5, N.E5, N.G5, N.E5, N.C5, N.A4], mel: [[0, N.A5, 2.5], [2.5, N.G5, 1.5], [4, N.E5, 2], [6, N.D5, 2]] },
-      { bass: N.G2, chord: [N.G3, N.B3, N.D4, N.F4], arp: [N.G4, N.B4, N.D5, N.G5, N.D5, N.B4, N.G4, N.D4], mel: [[0, N.D5, 3], [3, N.E5, 2], [5, N.C5, 3]] },
-    ],
-  },
+// 16-bar expressive progression (6 beats per bar = 96 steps total, ~53.3s seamless loop)
+const BARS = [
+  // Phrase 1: Warm wonder (Fmaj7 -> C/E -> Dm9 -> Bbmaj7)
+  { pad: [N.F3, N.A3, N.C4, N.E4], arp: [N.F3, N.C4, N.E4, N.A4, N.E4, N.C4], mel: [[0, N.A4, 3, 0.72], [3, N.C5, 2, 0.78], [5, N.E5, 1.5, 0.82]] },
+  { pad: [N.E3, N.G3, N.C4, N.E4], arp: [N.E3, N.C4, N.G4, N.C5, N.G4, N.C4], mel: [[0, N.G4, 4, 0.74], [4, N.A4, 2, 0.68]] },
+  { pad: [N.D3, N.A3, N.E4, N.F4], arp: [N.D3, N.A3, N.E4, N.F4, N.A4, N.F4], mel: [[0, N.F5, 2.5, 0.85], [3, N.E5, 1.5, 0.78], [4.5, N.D5, 2, 0.72]] },
+  { pad: [N.Bb2, N.F3, N.A3, N.D4], arp: [N.Bb2, N.F3, N.A3, N.D4, N.F4, N.D4], mel: [[0, N.C5, 4.5, 0.75], [5, N.A4, 1.2, 0.64]] },
 
-  memories: {
-    label: 'Memory Medley',
-    stepSec: 60 / 164, // 82 BPM soulful emotional ballad groove
-    groove: 'ballad',
-    leadVoice: 'flute',
-    bars: [
-      // Soulful nostalgic minor-to-major mashup (Cm9 -> Abmaj7 -> Eb -> Bb)
-      { bass: N.C3, chord: [N.C4, N.Eb4, N.G4, N.D5], arp: [N.C4, N.G4, N.D5, N.Eb5, N.G5, N.Eb5, N.D5, N.G4], mel: [[0, N.G5, 2.5], [2.5, N.F5, 1.5], [4, N.Eb5, 2.5], [6.5, N.D5, 1.5]] },
-      { bass: N.Ab2, chord: [N.Ab3, N.C4, N.Eb4, N.G4], arp: [N.Ab3, N.Eb4, N.C5, N.Eb5, N.G5, N.Eb5, N.C5, N.Eb4], mel: [[0, N.C5, 3], [3, N.D5, 1.5], [4.5, N.Eb5, 3.5]] },
-      { bass: N.Eb2, chord: [N.Eb3, N.G3, N.Bb3, N.D4], arp: [N.Eb4, N.Bb4, N.D5, N.G5, N.Bb5, N.G5, N.D5, N.Bb4], mel: [[0, N.Bb5, 2.5], [2.5, N.Ab5, 1.5], [4, N.G5, 2], [6, N.F5, 2]] },
-      { bass: N.Bb2, chord: [N.Bb3, N.D4, N.F4, N.Eb5], arp: [N.Bb3, N.F4, N.Bb4, N.D5, N.F5, N.D5, N.Bb4, N.F4], mel: [[0, N.F5, 4], [4, N.Eb5, 2], [6, N.D5, 2]] },
-      // Second mashup theme (Abmaj7 -> Bb -> Gm7 -> Cm7 -> Fm7 -> Bb9sus4)
-      { bass: N.Ab2, chord: [N.Ab3, N.C4, N.Eb4, N.G4], arp: [N.Ab3, N.Eb4, N.G4, N.C5, N.Eb5, N.C5, N.G4, N.Eb4], mel: [[0, N.Eb5, 2], [2, N.F5, 2], [4, N.G5, 2.5], [6.5, N.Ab5, 1.5]] },
-      { bass: N.Bb2, chord: [N.Bb3, N.D4, N.F4, N.Bb4], arp: [N.Bb3, N.F4, N.Bb4, N.D5, N.F5, N.D5, N.Bb4, N.F4], mel: [[0, N.G5, 2], [2, N.F5, 2], [4, N.D5, 4]] },
-      { bass: N.G2, chord: [N.G3, N.Bb3, N.D4, N.F4], arp: [N.G3, N.D4, N.F4, N.Bb4, N.D5, N.Bb4, N.F4, N.D4], mel: [[0, N.Eb5, 2.5], [2.5, N.D5, 1.5], [4, N.C5, 4]] },
-      { bass: N.Bb2, chord: [N.F3, N.Bb3, N.Eb4, N.F4], arp: [N.Bb3, N.Eb4, N.F4, N.Bb4, N.D5, N.Bb4, N.F4, N.Eb4], mel: [[0, N.D5, 3], [3, N.Eb5, 2], [5, N.F5, 3]] },
-    ],
-  },
+  // Phrase 2: Tender lift (Gm7 -> C9sus4/C7 -> Fmaj7 -> Dm7)
+  { pad: [N.G3, N.Bb3, N.D4, N.F4], arp: [N.G3, N.D4, N.F4, N.Bb4, N.F4, N.D4], mel: [[0, N.D5, 2.5, 0.78], [3, N.F5, 2.5, 0.84], [5, N.E5, 1.4, 0.74]] },
+  { pad: [N.C3, N.G3, N.Bb3, N.E4], arp: [N.C3, N.G3, N.Bb3, N.E4, N.G4, N.E4], mel: [[0, N.E5, 3, 0.78], [3, N.D5, 1.5, 0.7], [4.5, N.C5, 2, 0.68]] },
+  { pad: [N.F3, N.A3, N.C4, N.E4], arp: [N.F3, N.C4, N.E4, N.A4, N.C5, N.A4], mel: [[0, N.A4, 3.5, 0.74], [4, N.C5, 2, 0.72]] },
+  { pad: [N.D3, N.A3, N.C4, N.F4], arp: [N.D3, N.A3, N.C4, N.F4, N.A4, N.F4], mel: [[0, N.D5, 5, 0.72]] },
 
-  letter: {
-    label: 'Velvet Serenade',
-    stepSec: 60 / 148, // 74 BPM intimate acoustic serenade for Pori
-    groove: 'intimate',
-    leadVoice: 'piano',
-    bars: [
-      { bass: N.D3, chord: [N.D4, N.F4, N.A4, N.E5], arp: [N.D3, N.A3, N.E4, N.F4, N.A4, N.F4, N.E4, N.A3], mel: [[0, N.A5, 2.5], [2.5, N.G5, 1.5], [4, N.F5, 2], [6, N.E5, 2]] },
-      { bass: N.Bb2, chord: [N.Bb3, N.D4, N.F4, N.A4], arp: [N.Bb2, N.F3, N.A3, N.D4, N.F4, N.D4, N.A3, N.F3], mel: [[0, N.D5, 3.5], [3.5, N.C5, 1.5], [5, N.D5, 3]] },
-      { bass: N.F2, chord: [N.F3, N.A3, N.C4, N.E4], arp: [N.F3, N.C4, N.E4, N.A4, N.C5, N.A4, N.E4, N.C4], mel: [[0, N.C5, 2.5], [2.5, N.D5, 1.5], [4, N.E5, 2.5], [6.5, N.F5, 1.5]] },
-      { bass: N.C3, chord: [N.C4, N.E4, N.G4, N.D5], arp: [N.C3, N.G3, N.D4, N.E4, N.G4, N.E4, N.D4, N.G3], mel: [[0, N.E5, 4], [4, N.D5, 2], [6, N.C5, 2]] },
-      { bass: N.G2, chord: [N.G3, N.Bb3, N.D4, N.F4], arp: [N.G3, N.D4, N.F4, N.Bb4, N.D5, N.Bb4, N.F4, N.D4], mel: [[0, N.Bb4, 2], [2, N.D5, 2], [4, N.F5, 2.5], [6.5, N.G5, 1.5]] },
-      { bass: N.C3, chord: [N.C4, N.E4, N.Bb4, N.D5], arp: [N.C3, N.G3, N.Bb3, N.E4, N.G4, N.E4, N.Bb3, N.G3], mel: [[0, N.E5, 2.5], [2.5, N.D5, 1.5], [4, N.C5, 4]] },
-      { bass: N.A2, chord: [N.A3, N.C4, N.E4, N.G4], arp: [N.A3, N.E4, N.G4, N.C5, N.E5, N.C5, N.G4, N.E4], mel: [[0, N.A4, 2.5], [2.5, N.C5, 1.5], [4, N.E5, 4]] },
-      { bass: N.D3, chord: [N.D4, N.F4, N.A4, N.C5], arp: [N.D3, N.A3, N.C4, N.F4, N.A4, N.F4, N.C4, N.A3], mel: [[0, N.F5, 3], [3, N.E5, 2], [5, N.D5, 3]] },
-    ],
-  },
+  // Phrase 3: Starlight bridge (Bbmaj7 -> Am7 -> Gm7 -> C9sus4)
+  { pad: [N.Bb2, N.F3, N.A3, N.D4], arp: [N.Bb2, N.F3, N.A3, N.D4, N.F4, N.A4], mel: [[0, N.F5, 2.5, 0.86], [3, N.G5, 2, 0.9], [5, N.A5, 1.5, 0.88]] },
+  { pad: [N.A3, N.E4, N.G4, N.C5], arp: [N.A3, N.E4, N.G4, N.C5, N.G4, N.E4], mel: [[0, N.G5, 3.5, 0.82], [4, N.E5, 2, 0.74]] },
+  { pad: [N.G3, N.D4, N.F4, N.Bb4], arp: [N.G3, N.D4, N.F4, N.Bb4, N.F4, N.D4], mel: [[0, N.F5, 2.5, 0.82], [3, N.E5, 1.5, 0.76], [4.5, N.D5, 2, 0.72]] },
+  { pad: [N.C3, N.G3, N.Bb3, N.D4], arp: [N.C3, N.G3, N.Bb3, N.D4, N.F4, N.E4], mel: [[0, N.C5, 4, 0.76], [4.5, N.D5, 1.5, 0.72]] },
 
-  surprise: {
-    label: 'Forever Finale',
-    stepSec: 60 / 184, // 92 BPM radiant triumphant romantic finale
-    groove: 'lofi',
-    leadVoice: 'singing',
-    bars: [
-      { bass: N.G2, chord: [N.G3, N.B3, N.D4, N.Fs4], arp: [N.G4, N.D5, N.Fs5, N.B5, N.Fs5, N.D5, N.B4, N.D5], mel: [[0, N.B5, 2.5], [2.5, N.A5, 1.5], [4, N.G5, 2], [6, N.D5, 2]] },
-      { bass: N.Fs2, chord: [N.D3, N.A3, N.D4, N.Fs4], arp: [N.Fs4, N.A4, N.D5, N.Fs5, N.D5, N.A4, N.Fs4, N.A4], mel: [[0, N.A5, 3], [3, N.G5, 1.5], [4.5, N.Fs5, 3.5]] },
-      { bass: N.E2, chord: [N.E3, N.G3, N.B3, N.D4], arp: [N.E4, N.B4, N.D5, N.G5, N.D5, N.B4, N.G4, N.B4], mel: [[0, N.G5, 2.5], [2.5, N.Fs5, 1.5], [4, N.E5, 2], [6, N.D5, 2]] },
-      { bass: N.C3, chord: [N.C4, N.E4, N.G4, N.D5], arp: [N.C4, N.G4, N.D5, N.E5, N.G5, N.E5, N.D5, N.G4], mel: [[0, N.E5, 3], [3, N.Fs5, 2], [5, N.G5, 3]] },
-      { bass: N.C3, chord: [N.C4, N.E4, N.G4, N.B4], arp: [N.C4, N.G4, N.B4, N.E5, N.G5, N.E5, N.B4, N.G4], mel: [[0, N.B5, 2.5], [2.5, N.A5, 1.5], [4, N.G5, 2.5], [6.5, N.E5, 1.5]] },
-      { bass: N.D3, chord: [N.D4, N.Fs4, N.A4, N.C5], arp: [N.D4, N.A4, N.C5, N.Fs5, N.A5, N.Fs5, N.C5, N.A4], mel: [[0, N.Fs5, 3], [3, N.G5, 2], [5, N.A5, 3]] },
-      { bass: N.B2, chord: [N.B3, N.D4, N.Fs4, N.A4], arp: [N.B3, N.Fs4, N.A4, N.D5, N.Fs5, N.D5, N.A4, N.Fs4], mel: [[0, N.B5, 2.5], [2.5, N.Cs6, 1.5], [4, N.D6, 4]] },
-      { bass: N.D3, chord: [N.G3, N.C4, N.D4, N.G4], arp: [N.D4, N.G4, N.B4, N.D5, N.G5, N.D5, N.B4, N.G4], mel: [[0, N.B5, 2], [2, N.A5, 2], [4, N.G5, 4]] },
-    ],
-  },
-}
-
-function resolveSceneKey(phase) {
-  if (phase === 'cake') return 'cake'
-  if (phase === 'memories') return 'memories'
-  if (phase === 'letter') return 'letter'
-  if (phase === 'surprise') return 'surprise'
-  return 'entered'
-}
+  // Phrase 4: Gentle home resolution (Fmaj7 -> Dm9 -> Bbmaj7 -> C11)
+  { pad: [N.F3, N.A3, N.C4, N.E4], arp: [N.F3, N.C4, N.E4, N.A4, N.E4, N.C4], mel: [[0, N.A5, 2.5, 0.85], [3, N.G5, 2, 0.8], [5, N.F5, 1.5, 0.78]] },
+  { pad: [N.D3, N.A3, N.E4, N.F4], arp: [N.D3, N.A3, N.E4, N.F4, N.A4, N.F4], mel: [[0, N.E5, 3, 0.76], [3.5, N.D5, 2.5, 0.72]] },
+  { pad: [N.Bb2, N.F3, N.A3, N.D4], arp: [N.Bb2, N.F3, N.A3, N.D4, N.F4, N.D4], mel: [[0, N.C5, 3, 0.74], [3.5, N.A4, 2.5, 0.68]] },
+  { pad: [N.C3, N.G3, N.Bb3, N.E4], arp: [N.C3, N.G3, N.Bb3, N.D4, N.E4, N.G4], mel: [[0, N.G4, 4.5, 0.68]] },
+]
 
 class RomanticSoundtrackEngine {
   constructor() {
     this.ctx = null
     this.masterGain = null
-    this.sceneGain = null
     this.dryBus = null
     this.wetBus = null
-    this.noiseBuffer = null
     this.schedulerId = null
-    this.crossfadeTimerId = null
     this.isPlaying = false
     this.isMuted = false
     this.started = false
-    this.sceneKey = 'entered'
     this.nextStepTime = 0
     this.currentBar = 0
     this.currentStep = 0
@@ -154,13 +72,10 @@ class RomanticSoundtrackEngine {
   }
 
   getState() {
-    const score = SCENE_SCORES[this.sceneKey] || SCENE_SCORES.entered
     return {
       started: this.started,
       isPlaying: this.isPlaying,
       isMuted: this.isMuted,
-      scene: this.sceneKey,
-      trackLabel: score.label,
     }
   }
 
@@ -171,334 +86,174 @@ class RomanticSoundtrackEngine {
     if (!AudioCtx) return false
 
     const ctx = new AudioCtx()
-
     const masterGain = ctx.createGain()
     masterGain.gain.setValueAtTime(0.0001, ctx.currentTime)
     masterGain.connect(ctx.destination)
 
-    const sceneGain = ctx.createGain()
-    sceneGain.gain.setValueAtTime(1.0, ctx.currentTime)
-    sceneGain.connect(masterGain)
-
     const dryBus = ctx.createGain()
-    dryBus.gain.value = 0.78
-    dryBus.connect(sceneGain)
+    dryBus.gain.value = 0.72
+    dryBus.connect(masterGain)
 
-    // Lightweight warm dual-tap stereo shimmer delay/reverb (zero heavy FFT convolution)
+    // Soft studio hall impulse response reverb (2.8s warm stereo tail)
     const wetBus = ctx.createGain()
-    wetBus.gain.value = 0.36
-
-    const delayL = ctx.createDelay(1.0)
-    const delayR = ctx.createDelay(1.0)
-    delayL.delayTime.value = 0.28
-    delayR.delayTime.value = 0.41
-
-    const fbL = ctx.createGain()
-    const fbR = ctx.createGain()
-    fbL.gain.value = 0.34
-    fbR.gain.value = 0.32
-
-    const dampFilter = ctx.createBiquadFilter()
-    dampFilter.type = 'lowpass'
-    dampFilter.frequency.value = 2600
-
-    wetBus.connect(dampFilter)
-    dampFilter.connect(delayL)
-    dampFilter.connect(delayR)
-    delayL.connect(fbL)
-    fbL.connect(delayR)
-    delayR.connect(fbR)
-    fbR.connect(delayL)
-
-    if (ctx.createStereoPanner) {
-      const panL = ctx.createStereoPanner()
-      const panR = ctx.createStereoPanner()
-      panL.pan.value = -0.55
-      panR.pan.value = 0.55
-      delayL.connect(panL)
-      delayR.connect(panR)
-      panL.connect(sceneGain)
-      panR.connect(sceneGain)
-    } else {
-      delayL.connect(sceneGain)
-      delayR.connect(sceneGain)
-    }
-
-    // Pre-generate white noise buffer for lo-fi shaker & crisp finger-snap percussion
+    wetBus.gain.value = 0.44
+    const convolver = ctx.createConvolver()
     const rate = ctx.sampleRate
-    const noiseLen = Math.floor(rate * 0.25)
-    const noiseBuf = ctx.createBuffer(1, noiseLen, rate)
-    const noiseData = noiseBuf.getChannelData(0)
-    for (let i = 0; i < noiseLen; i++) {
-      noiseData[i] = Math.random() * 2 - 1
+    const irLen = Math.floor(rate * 2.8)
+    const irBuf = ctx.createBuffer(2, irLen, rate)
+    for (let ch = 0; ch < 2; ch++) {
+      const chData = irBuf.getChannelData(ch)
+      for (let i = 0; i < irLen; i++) {
+        const decay = Math.pow(1 - i / irLen, 2.75)
+        chData[i] = (Math.random() * 2 - 1) * decay * 0.42
+      }
     }
+    convolver.buffer = irBuf
+
+    const wetFilter = ctx.createBiquadFilter()
+    wetFilter.type = 'lowpass'
+    wetFilter.frequency.value = 3400
+
+    wetBus.connect(convolver)
+    convolver.connect(wetFilter)
+    wetFilter.connect(masterGain)
 
     this.ctx = ctx
     this.masterGain = masterGain
-    this.sceneGain = sceneGain
     this.dryBus = dryBus
     this.wetBus = wetBus
-    this.noiseBuffer = noiseBuf
     return true
   }
 
-  connectPanned(node, pan, sendWet = true) {
+  playFeltPianoNote(midi, when, durationSec, velocity = 0.75, pan = 0) {
     if (!this.ctx || !this.dryBus || !this.wetBus) return
-    if (this.ctx.createStereoPanner) {
-      const p = this.ctx.createStereoPanner()
-      p.pan.value = Math.max(-0.7, Math.min(0.7, pan))
-      node.connect(p)
-      p.connect(this.dryBus)
-      if (sendWet) p.connect(this.wetBus)
-    } else {
-      node.connect(this.dryBus)
-      if (sendWet) node.connect(this.wetBus)
-    }
-  }
-
-  playBassNote(midi, when, durationSec) {
-    if (!this.ctx) return
     const ctx = this.ctx
     const freq = midiToFreq(midi)
-    const filter = ctx.createBiquadFilter()
-    filter.type = 'lowpass'
-    filter.frequency.setValueAtTime(280, when)
+
+    const voiceFilter = ctx.createBiquadFilter()
+    voiceFilter.type = 'lowpass'
+    voiceFilter.frequency.setValueAtTime(Math.min(3200, freq * 3.8 + 450), when)
+    voiceFilter.frequency.exponentialRampToValueAtTime(Math.max(420, freq * 1.45), when + durationSec * 0.85)
+
+    const panNode = ctx.createStereoPanner ? ctx.createStereoPanner() : null
+    if (panNode) {
+      panNode.pan.setValueAtTime(Math.max(-0.55, Math.min(0.55, pan)), when)
+      voiceFilter.connect(panNode)
+      panNode.connect(this.dryBus)
+      panNode.connect(this.wetBus)
+    } else {
+      voiceFilter.connect(this.dryBus)
+      voiceFilter.connect(this.wetBus)
+    }
 
     const env = ctx.createGain()
+    const peak = 0.145 * velocity
     env.gain.setValueAtTime(0.0001, when)
-    env.gain.linearRampToValueAtTime(0.16, when + 0.03)
-    env.gain.exponentialRampToValueAtTime(0.06, when + durationSec * 0.7)
+    env.gain.linearRampToValueAtTime(peak, when + 0.016)
+    env.gain.exponentialRampToValueAtTime(peak * 0.34, when + durationSec * 0.42)
     env.gain.exponentialRampToValueAtTime(0.0001, when + durationSec)
+    env.connect(voiceFilter)
 
-    const osc = ctx.createOscillator()
-    osc.type = 'triangle'
-    osc.frequency.setValueAtTime(freq, when)
-    osc.connect(filter)
-    filter.connect(env)
-    this.connectPanned(env, 0, false)
-    osc.start(when)
-    osc.stop(when + durationSec + 0.04)
+    // Fundamental + soft octave overtone for felt acoustic piano body
+    const osc1 = ctx.createOscillator()
+    osc1.type = 'sine'
+    osc1.frequency.setValueAtTime(freq, when)
+    osc1.connect(env)
+    osc1.start(when)
+    osc1.stop(when + durationSec + 0.04)
+
+    const osc2 = ctx.createOscillator()
+    osc2.type = 'triangle'
+    osc2.frequency.setValueAtTime(freq * 2, when)
+    const overtoneGain = ctx.createGain()
+    overtoneGain.gain.setValueAtTime(0.16, when)
+    overtoneGain.gain.exponentialRampToValueAtTime(0.015, when + Math.min(0.65, durationSec * 0.5))
+    osc2.connect(overtoneGain)
+    overtoneGain.connect(env)
+    osc2.start(when)
+    osc2.stop(when + durationSec + 0.04)
   }
 
-  playRhodesChord(midis, when, durationSec) {
-    if (!this.ctx) return
+  playWarmStringPad(midis, when, durationSec) {
+    if (!this.ctx || !this.dryBus || !this.wetBus) return
     const ctx = this.ctx
 
-    const filter = ctx.createBiquadFilter()
-    filter.type = 'lowpass'
-    filter.frequency.setValueAtTime(1600, when)
-    filter.frequency.exponentialRampToValueAtTime(750, when + durationSec)
+    const padFilter = ctx.createBiquadFilter()
+    padFilter.type = 'lowpass'
+    padFilter.frequency.setValueAtTime(740, when)
+    padFilter.connect(this.dryBus)
+    padFilter.connect(this.wetBus)
 
-    const env = ctx.createGain()
-    env.gain.setValueAtTime(0.0001, when)
-    env.gain.linearRampToValueAtTime(0.045, when + 0.05)
-    env.gain.setValueAtTime(0.038, when + Math.max(0.1, durationSec * 0.55))
-    env.gain.exponentialRampToValueAtTime(0.0001, when + durationSec + 0.15)
-    filter.connect(env)
-    this.connectPanned(env, -0.08, true)
+    const padEnv = ctx.createGain()
+    padEnv.gain.setValueAtTime(0.0001, when)
+    padEnv.gain.linearRampToValueAtTime(0.042, when + 1.05)
+    padEnv.gain.setValueAtTime(0.038, when + Math.max(1.1, durationSec - 1.15))
+    padEnv.gain.exponentialRampToValueAtTime(0.0001, when + durationSec + 0.25)
+    padEnv.connect(padFilter)
 
     for (let i = 0; i < midis.length; i++) {
       const f = midiToFreq(midis[i])
-      const osc = ctx.createOscillator()
-      osc.type = i % 2 === 0 ? 'sine' : 'triangle'
-      osc.frequency.setValueAtTime(f * (i === 0 ? 0.999 : 1.0012), when)
-      osc.connect(filter)
-      osc.start(when)
-      osc.stop(when + durationSec + 0.2)
-    }
-  }
+      const oscA = ctx.createOscillator()
+      oscA.type = 'triangle'
+      oscA.frequency.setValueAtTime(f * 0.9982, when)
+      oscA.connect(padEnv)
+      oscA.start(when)
+      oscA.stop(when + durationSec + 0.3)
 
-  playPluckArp(midi, when, durationSec, pan = 0, vel = 0.55) {
-    if (!this.ctx) return
-    const ctx = this.ctx
-    const freq = midiToFreq(midi)
-
-    const filter = ctx.createBiquadFilter()
-    filter.type = 'lowpass'
-    filter.frequency.setValueAtTime(Math.min(3400, freq * 5.2), when)
-    filter.frequency.exponentialRampToValueAtTime(Math.max(460, freq * 1.3), when + durationSec * 0.8)
-
-    const env = ctx.createGain()
-    const peak = 0.085 * vel
-    env.gain.setValueAtTime(0.0001, when)
-    env.gain.linearRampToValueAtTime(peak, when + 0.008)
-    env.gain.exponentialRampToValueAtTime(peak * 0.25, when + durationSec * 0.35)
-    env.gain.exponentialRampToValueAtTime(0.0001, when + durationSec)
-    filter.connect(env)
-    this.connectPanned(env, pan, true)
-
-    const osc = ctx.createOscillator()
-    osc.type = 'triangle'
-    osc.frequency.setValueAtTime(freq, when)
-    osc.connect(filter)
-    osc.start(when)
-    osc.stop(when + durationSec + 0.04)
-  }
-
-  playExpressiveLead(midi, when, durationSec, mode = 'singing', pan = 0.1) {
-    if (!this.ctx) return
-    const ctx = this.ctx
-    const freq = midiToFreq(midi)
-
-    const filter = ctx.createBiquadFilter()
-    filter.type = 'lowpass'
-    filter.frequency.setValueAtTime(mode === 'chime' ? 4200 : 2400, when)
-    filter.frequency.exponentialRampToValueAtTime(mode === 'chime' ? 1400 : 950, when + durationSec)
-
-    const env = ctx.createGain()
-    const attack = mode === 'chime' ? 0.008 : mode === 'flute' ? 0.075 : 0.025
-    const peak = mode === 'chime' ? 0.11 : 0.135
-    env.gain.setValueAtTime(0.0001, when)
-    env.gain.linearRampToValueAtTime(peak, when + attack)
-    env.gain.exponentialRampToValueAtTime(peak * 0.65, when + durationSec * 0.55)
-    env.gain.exponentialRampToValueAtTime(0.0001, when + durationSec + 0.08)
-    filter.connect(env)
-    this.connectPanned(env, pan, true)
-
-    const mainOsc = ctx.createOscillator()
-    mainOsc.type = mode === 'chime' ? 'sine' : 'triangle'
-    mainOsc.frequency.setValueAtTime(freq * 0.992, when)
-    mainOsc.frequency.exponentialRampToValueAtTime(freq, when + 0.045)
-
-    // Subtle human-like pitch vibrato for romantic warmth
-    if (mode !== 'chime') {
-      const vibOsc = ctx.createOscillator()
-      const vibDepth = ctx.createGain()
-      vibOsc.frequency.setValueAtTime(5.1, when)
-      vibDepth.gain.setValueAtTime(0, when)
-      vibDepth.gain.linearRampToValueAtTime(freq * 0.0045, when + Math.min(0.28, durationSec * 0.45))
-      vibOsc.connect(vibDepth)
-      vibDepth.connect(mainOsc.frequency)
-      vibOsc.start(when)
-      vibOsc.stop(when + durationSec + 0.12)
-    }
-
-    mainOsc.connect(filter)
-    mainOsc.start(when)
-    mainOsc.stop(when + durationSec + 0.12)
-
-    // Bell / harmonic sparkle overtone layer
-    const overOsc = ctx.createOscillator()
-    overOsc.type = 'sine'
-    overOsc.frequency.setValueAtTime(freq * (mode === 'chime' ? 3 : 2), when)
-    const overGain = ctx.createGain()
-    overGain.gain.setValueAtTime(mode === 'chime' ? 0.24 : 0.14, when)
-    overGain.gain.exponentialRampToValueAtTime(0.005, when + Math.min(0.45, durationSec * 0.7))
-    overOsc.connect(overGain)
-    overGain.connect(filter)
-    overOsc.start(when)
-    overOsc.stop(when + durationSec + 0.12)
-  }
-
-  playGrooveHit(kind, when) {
-    if (!this.ctx || !this.noiseBuffer) return
-    const ctx = this.ctx
-
-    if (kind === 'kick') {
-      const osc = ctx.createOscillator()
-      const gain = ctx.createGain()
-      osc.type = 'sine'
-      osc.frequency.setValueAtTime(115, when)
-      osc.frequency.exponentialRampToValueAtTime(42, when + 0.09)
-      gain.gain.setValueAtTime(0.18, when)
-      gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.14)
-      osc.connect(gain)
-      this.connectPanned(gain, 0, false)
-      osc.start(when)
-      osc.stop(when + 0.16)
-      return
-    }
-
-    const noise = ctx.createBufferSource()
-    noise.buffer = this.noiseBuffer
-    const filter = ctx.createBiquadFilter()
-    const gain = ctx.createGain()
-
-    if (kind === 'snap') {
-      filter.type = 'bandpass'
-      filter.frequency.setValueAtTime(1950, when)
-      filter.Q.value = 1.6
-      gain.gain.setValueAtTime(0.075, when)
-      gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.075)
-      noise.connect(filter)
-      filter.connect(gain)
-      this.connectPanned(gain, 0.18, true)
-      noise.start(when)
-      noise.stop(when + 0.09)
-    } else if (kind === 'shaker') {
-      filter.type = 'highpass'
-      filter.frequency.setValueAtTime(5200, when)
-      gain.gain.setValueAtTime(0.022, when)
-      gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.045)
-      noise.connect(filter)
-      filter.connect(gain)
-      this.connectPanned(gain, -0.22, false)
-      noise.start(when)
-      noise.stop(when + 0.055)
+      const oscB = ctx.createOscillator()
+      oscB.type = 'sine'
+      oscB.frequency.setValueAtTime(f * 1.0018, when)
+      oscB.connect(padEnv)
+      oscB.start(when)
+      oscB.stop(when + durationSec + 0.3)
     }
   }
 
   scheduleLookahead() {
     if (!this.ctx || !this.isPlaying) return
-    const score = SCENE_SCORES[this.sceneKey] || SCENE_SCORES.entered
-    const stepSec = score.stepSec
-    const horizon = this.ctx.currentTime + 0.55
+    const horizon = this.ctx.currentTime + 0.65
 
     while (this.nextStepTime < horizon) {
-      const bar = score.bars[this.currentBar % score.bars.length]
+      const bar = BARS[this.currentBar]
       const stepTime = this.nextStepTime
-      const s = this.currentStep
+      const stepInBar = this.currentStep
 
-      if (s === 0) {
-        this.playBassNote(bar.bass, stepTime, stepSec * 7.6)
-        this.playRhodesChord(bar.chord, stepTime, stepSec * 7.8)
-      } else if (s === 4 && score.groove !== 'intimate') {
-        this.playBassNote(bar.bass, stepTime, stepSec * 3.6)
+      if (stepInBar === 0) {
+        this.playWarmStringPad(bar.pad, stepTime, STEP_SEC * 6)
       }
 
-      // Plucked arpeggio accompaniment
-      const arpNote = bar.arp[s]
+      // Gentle rolling left-hand arpeggio
+      const arpNote = bar.arp[stepInBar]
       if (arpNote) {
-        const pan = (s % 2 === 0 ? -0.24 : 0.24) * 0.85
-        this.playPluckArp(arpNote, stepTime, stepSec * 2.2, pan, s === 0 ? 0.68 : 0.46)
+        const arpPan = ((arpNote - 60) / 24) * 0.32 - 0.12
+        const arpVel = stepInBar === 0 ? 0.62 : 0.44
+        this.playFeltPianoNote(arpNote, stepTime, STEP_SEC * 3.1, arpVel, arpPan)
       }
 
-      // Expressive melody line with swing offsets
+      // Right-hand romantic melody notes aligned to fractional step offsets in bar
       for (let i = 0; i < bar.mel.length; i++) {
-        const [beatOffset, noteMidi, beatLen] = bar.mel[i]
+        const [beatOffset, noteMidi, beatLen, vel] = bar.mel[i]
         const wholeStep = Math.floor(beatOffset)
-        if (wholeStep === s) {
-          const fracDelay = (beatOffset - wholeStep) * stepSec
+        if (wholeStep === stepInBar) {
+          const fracDelay = (beatOffset - wholeStep) * STEP_SEC
           const noteTime = stepTime + fracDelay
-          const melPan = ((noteMidi - 67) / 18) * 0.32 + 0.08
-          this.playExpressiveLead(noteMidi, noteTime, stepSec * beatLen * 1.15, score.leadVoice, melPan)
+          const melPan = ((noteMidi - 66) / 20) * 0.35 + 0.1
+          this.playFeltPianoNote(noteMidi, noteTime, STEP_SEC * beatLen * 1.25, vel, melPan)
         }
       }
 
-      // Soft rhythm groove tailored to page mood
-      if (score.groove === 'lofi' || score.groove === 'party') {
-        if (s === 0 || s === 3) this.playGrooveHit('kick', stepTime)
-        if (s === 2 || s === 6) this.playGrooveHit('snap', stepTime)
-        if (s % 2 === 1) this.playGrooveHit('shaker', stepTime)
-      } else if (score.groove === 'ballad') {
-        if (s === 0) this.playGrooveHit('kick', stepTime)
-        if (s === 4) this.playGrooveHit('snap', stepTime)
-        if (s === 2 || s === 6) this.playGrooveHit('shaker', stepTime)
-      }
-
-      this.nextStepTime += stepSec
+      this.nextStepTime += STEP_SEC
       this.currentStep += 1
-      if (this.currentStep >= 8) {
+      if (this.currentStep >= 6) {
         this.currentStep = 0
-        this.currentBar = (this.currentBar + 1) % score.bars.length
+        this.currentBar = (this.currentBar + 1) % BARS.length
       }
     }
   }
 
-  start(initialPhase = 'entered') {
+  start() {
     try {
-      this.sceneKey = resolveSceneKey(initialPhase)
-      if (!this.ensureGraph() || !this.ctx || !this.masterGain || !this.sceneGain) return
+      if (!this.ensureGraph() || !this.ctx || !this.masterGain) return
       if (this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {})
       }
@@ -511,60 +266,25 @@ class RomanticSoundtrackEngine {
 
       this.isPlaying = true
       this.isMuted = false
-      this.currentBar = 0
-      this.currentStep = 0
       const now = this.ctx.currentTime
-      this.sceneGain.gain.setValueAtTime(1.0, now)
       this.masterGain.gain.cancelScheduledValues(now)
       this.masterGain.gain.setValueAtTime(Math.max(0.0001, this.masterGain.gain.value), now)
-      this.masterGain.gain.linearRampToValueAtTime(0.85, now + 0.7)
+      this.masterGain.gain.linearRampToValueAtTime(0.88, now + 0.85)
 
-      this.nextStepTime = now + 0.05
+      this.nextStepTime = now + 0.06
       this.scheduleLookahead()
       if (!this.schedulerId) {
-        this.schedulerId = window.setInterval(() => this.scheduleLookahead(), 180)
+        this.schedulerId = window.setInterval(() => this.scheduleLookahead(), 200)
       }
       this.emit()
     } catch {
-      // Fail safely without impacting visual UX
+      // Fail safely without blocking visual experience
     }
-  }
-
-  setScene(phase) {
-    const nextScene = resolveSceneKey(phase)
-    if (nextScene === this.sceneKey) return
-    this.sceneKey = nextScene
-    this.emit()
-
-    if (!this.started || !this.isPlaying || !this.ctx || !this.sceneGain) return
-
-    if (this.crossfadeTimerId) {
-      clearTimeout(this.crossfadeTimerId)
-      this.crossfadeTimerId = null
-    }
-
-    const now = this.ctx.currentTime
-    this.sceneGain.gain.cancelScheduledValues(now)
-    this.sceneGain.gain.setValueAtTime(Math.max(0.0001, this.sceneGain.gain.value), now)
-    this.sceneGain.gain.linearRampToValueAtTime(0.02, now + 0.28)
-
-    this.crossfadeTimerId = window.setTimeout(() => {
-      this.crossfadeTimerId = null
-      if (!this.ctx || !this.sceneGain || !this.isPlaying) return
-      const switchTime = this.ctx.currentTime
-      this.currentBar = 0
-      this.currentStep = 0
-      this.nextStepTime = switchTime + 0.04
-      this.sceneGain.gain.cancelScheduledValues(switchTime)
-      this.sceneGain.gain.setValueAtTime(0.02, switchTime)
-      this.sceneGain.gain.linearRampToValueAtTime(1.0, switchTime + 0.48)
-      this.scheduleLookahead()
-    }, 280)
   }
 
   toggleMute() {
     if (!this.started) {
-      this.start(this.sceneKey)
+      this.start()
       return
     }
     if (!this.ctx || !this.masterGain) return
@@ -575,7 +295,7 @@ class RomanticSoundtrackEngine {
     const now = this.ctx.currentTime
     this.masterGain.gain.cancelScheduledValues(now)
     this.masterGain.gain.setValueAtTime(Math.max(0.0001, this.masterGain.gain.value), now)
-    this.masterGain.gain.linearRampToValueAtTime(this.isMuted ? 0.0001 : 0.85, now + 0.3)
+    this.masterGain.gain.linearRampToValueAtTime(this.isMuted ? 0.0001 : 0.88, now + 0.35)
     this.emit()
   }
 }

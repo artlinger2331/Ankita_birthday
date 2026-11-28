@@ -87,10 +87,6 @@ export default function App() {
 
   useEffect(() => romanticSoundtrack.subscribe(setSoundtrackState), [])
 
-  useEffect(() => {
-    romanticSoundtrack.setScene(phase)
-  }, [phase])
-
   const litCount = candlesLit.reduce((sum, isLit) => sum + (isLit ? 1 : 0), 0)
   const allLit = litCount === 5
 
@@ -127,7 +123,7 @@ export default function App() {
   }, [clearWishTimer])
 
   const handleEnterUniverse = useCallback(() => {
-    romanticSoundtrack.start('entered')
+    romanticSoundtrack.start()
     setPulseSignal((prev) => prev + 1)
     setBurstSignal((prev) => prev + 1)
     setPhase('entered')
@@ -1020,7 +1016,7 @@ export default function App() {
               {soundtrackState.isMuted ? '🔇' : '♪'}
             </span>
             <span className="music-toggle-label">
-              {soundtrackState.isMuted ? 'Muted' : soundtrackState.trackLabel}
+              {soundtrackState.isMuted ? 'Muted' : 'Music'}
             </span>
           </button>
         ) : null}
