@@ -446,7 +446,17 @@ export default function MemoriesExperience({
         lerp: 0.088,
         smoothWheel: true,
         wheelMultiplier: 0.92,
-        syncTouch: false,
+        syncTouch: true,
+        syncTouchLerp: 0.14,
+        touchMultiplier: 1.35,
+        gestureOrientation: 'vertical',
+        prevent: (node) => {
+          if (orbitZoomRef.current || selectedMemoryRef.current) return true
+          if (!node?.closest) return false
+          if (node.closest('.memory-detail-panel, .memories-top-bar')) return true
+          const storyPanel = node.closest('.chapter-story-panel')
+          return Boolean(storyPanel && storyPanel.scrollHeight > storyPanel.clientHeight + 4)
+        },
       })
       lenisRef.current = lenis
       lenis.on('scroll', ScrollTrigger.update)
@@ -458,7 +468,7 @@ export default function MemoriesExperience({
       onExternalScrollSync = () => {
         const y = window.scrollY || 0
         const diff = Math.abs(y - lenis.animatedScroll)
-        if ((!lenis._preventNextNativeScrollEvent && diff > 6) || diff > 48) {
+        if (!lenis.isScrolling && ((!lenis._preventNextNativeScrollEvent && diff > 12) || diff > 48)) {
           lenis._preventNextNativeScrollEvent = false
           lenis.reset()
           ScrollTrigger.update()
