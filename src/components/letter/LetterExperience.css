@@ -1,0 +1,562 @@
+/* ==========================================================================
+   Love Letter Page Exclusive Styling — Black Velvet Cosmos for Pori
+   Isolated to `LetterExperience.jsx`; does not modify global stylesheets.
+   ========================================================================== */
+
+.pori-letter-root {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding:
+    max(0.95rem, env(safe-area-inset-top))
+    clamp(0.9rem, 3vw, 2.2rem)
+    max(1rem, env(safe-area-inset-bottom));
+  pointer-events: none;
+}
+
+.pori-letter-topbar {
+  width: min(100%, 1240px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  z-index: 8;
+  pointer-events: auto;
+}
+
+.pori-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 40px;
+  padding: 0.46rem 1.05rem;
+  border-radius: 999px;
+  border: 1px solid rgba(226, 178, 212, 0.3);
+  background: rgba(12, 9, 20, 0.72);
+  color: #f6edf8;
+  font-size: 0.82rem;
+  letter-spacing: 0.03em;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  cursor: pointer;
+  transition: border-color 0.24s ease, background-color 0.24s ease, transform 0.2s ease;
+}
+
+.pori-nav-btn:hover {
+  border-color: rgba(255, 138, 198, 0.72);
+  background: rgba(28, 16, 40, 0.86);
+  transform: translateY(-1px);
+}
+
+.pori-nav-btn:focus-visible {
+  outline: 2px solid #ffd4ec;
+  outline-offset: 3px;
+}
+
+/* Intro & Sealed Envelope Framing */
+.pori-stage-chrome {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 44rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.65rem 0 0.5rem;
+  pointer-events: none;
+}
+
+.pori-stage-header {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.48rem;
+}
+
+.pori-stage-eyebrow {
+  margin: 0;
+  font-size: 0.72rem;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: #df9cc6;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+}
+
+.pori-stage-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-size: clamp(1.48rem, 3vw, 2.35rem);
+  line-height: 1.24;
+  color: #faf4fc;
+  text-shadow: 0 4px 26px rgba(0, 0, 0, 0.92);
+}
+
+.pori-stage-window {
+  flex: 1 1 auto;
+  min-height: clamp(180px, 38dvh, 360px);
+  width: 100%;
+  pointer-events: none;
+}
+
+.pori-stage-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+  pointer-events: auto;
+}
+
+.pori-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.pori-primary-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  min-height: 50px;
+  min-width: 14rem;
+  padding: 0.85rem 1.75rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 134, 198, 0.65);
+  background: linear-gradient(135deg, rgba(166, 40, 102, 0.92) 0%, rgba(44, 20, 62, 0.96) 100%);
+  color: #ffffff;
+  font-size: 0.96rem;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  box-shadow:
+    0 12px 32px -8px rgba(214, 62, 138, 0.45),
+    inset 0 1px 0 rgba(255, 224, 240, 0.25);
+  transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.pori-primary-cta:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 178, 220, 0.95);
+  box-shadow:
+    0 16px 38px -6px rgba(235, 76, 156, 0.6),
+    inset 0 1px 0 rgba(255, 240, 248, 0.35);
+}
+
+.pori-primary-cta:focus-visible {
+  outline: 2px solid #ffd4ec;
+  outline-offset: 3px;
+}
+
+.pori-hint-text {
+  margin: 0;
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  color: #cbbcd4;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
+}
+
+/* Reading Card: Matte-Black Silk Stationery with Brushed Silver Trim & Ivory Serif Typography */
+.pori-sheet-anchor {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 2.35rem;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.pori-parchment-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(1.25rem, 2.5vw, 2rem) clamp(1.35rem, 3vw, 2.4rem) clamp(0.9rem, 1.6vw, 1.2rem);
+  border-radius: 0.72rem;
+  border: 1px solid rgba(226, 214, 240, 0.34);
+  background:
+    repeating-linear-gradient(
+      135deg,
+      rgba(255, 255, 255, 0.014) 0px,
+      rgba(255, 255, 255, 0.014) 1px,
+      transparent 1px,
+      transparent 5px
+    ),
+    radial-gradient(120% 100% at 18% 8%, rgba(30, 24, 42, 0.96) 0%, rgba(14, 11, 22, 0.97) 58%, rgba(9, 7, 15, 0.98) 100%);
+  color: #f3eae6;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 234, 246, 0.14),
+    inset 0 0 28px rgba(0, 0, 0, 0.55),
+    0 28px 74px -14px rgba(0, 0, 0, 0.92),
+    0 0 42px -12px rgba(255, 114, 192, 0.22);
+  pointer-events: auto;
+  overflow: hidden;
+}
+
+.pori-parchment-card::before {
+  content: '';
+  position: absolute;
+  inset: 0.55rem;
+  border-radius: 0.45rem;
+  border: 1px solid rgba(222, 206, 236, 0.2);
+  box-shadow: inset 0 0 0 1px rgba(255, 134, 198, 0.08);
+  pointer-events: none;
+}
+
+.pori-stationery-mark {
+  margin: 0 0 0.55rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: rgba(232, 194, 220, 0.72);
+  text-align: center;
+}
+
+.pori-scroll-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.25rem 0.65rem 1.35rem 0.2rem;
+  user-select: text;
+  -webkit-user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(224, 164, 202, 0.34) transparent;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 90%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 90%, transparent 100%);
+}
+
+.pori-scroll-body:focus-visible {
+  outline: 2px solid rgba(255, 174, 220, 0.6);
+  outline-offset: 2px;
+  border-radius: 0.3rem;
+}
+
+.pori-scroll-body::-webkit-scrollbar {
+  width: 5px;
+}
+
+.pori-scroll-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pori-scroll-body::-webkit-scrollbar-thumb {
+  background: rgba(224, 164, 202, 0.34);
+  border-radius: 999px;
+}
+
+.pori-greeting {
+  margin: 0 0 0.95rem;
+  font-family: var(--font-serif);
+  font-size: clamp(1.26rem, 1.7vw, 1.52rem);
+  font-weight: 600;
+  color: #fceaf4;
+  text-shadow: 0 2px 16px rgba(255, 128, 196, 0.22);
+}
+
+.pori-paragraph {
+  margin: 0 0 0.88rem;
+  font-family: var(--font-serif);
+  font-size: clamp(0.99rem, 1.12vw, 1.09rem);
+  line-height: 1.7;
+  color: #efe4e0;
+}
+
+.pori-paragraph em {
+  color: #ff9dd0;
+  font-style: italic;
+}
+
+.pori-birthday-bold {
+  margin: 1rem 0 0.58rem;
+  font-family: var(--font-serif);
+  font-size: clamp(1.08rem, 1.28vw, 1.22rem);
+  font-weight: 700;
+  color: #ffaad8;
+}
+
+.pori-closing {
+  margin: 0.72rem 0 0.14rem;
+  font-family: var(--font-serif);
+  font-size: clamp(1rem, 1.16vw, 1.12rem);
+  font-style: italic;
+  color: #e6d7e4;
+}
+
+.pori-signature {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(1rem, 1.16vw, 1.12rem);
+  font-style: italic;
+  font-weight: 600;
+  color: #f9eaf4;
+}
+
+.pori-card-footer {
+  position: relative;
+  flex-shrink: 0;
+  padding-top: 0.72rem;
+  margin-top: 0.25rem;
+  border-top: 1px solid rgba(226, 208, 240, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 0.48rem;
+  align-items: center;
+}
+
+.pori-footer-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.pori-dark-pill {
+  min-height: 38px;
+  padding: 0.42rem 1rem;
+  border-radius: 999px;
+  border: 1px solid rgba(220, 198, 240, 0.28);
+  background: rgba(25, 20, 38, 0.88);
+  color: #f6eefb;
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.pori-dark-pill:hover {
+  transform: translateY(-1px);
+  border-color: rgba(255, 148, 208, 0.72);
+  background: rgba(42, 26, 56, 0.94);
+}
+
+.pori-dark-pill:focus-visible {
+  outline: 2px solid #ffd4ec;
+  outline-offset: 2px;
+}
+
+.pori-rose-pill {
+  min-height: 42px;
+  padding: 0.52rem 1.36rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 134, 198, 0.68);
+  background: linear-gradient(135deg, rgba(168, 40, 104, 0.94) 0%, rgba(58, 22, 74, 0.98) 100%);
+  color: #ffffff;
+  font-size: 0.88rem;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: 0 8px 24px -6px rgba(196, 48, 124, 0.55);
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.pori-rose-pill:hover {
+  transform: translateY(-1px);
+  border-color: rgba(255, 184, 224, 0.95);
+}
+
+.pori-rose-pill:focus-visible {
+  outline: 2px solid #ffd4ec;
+  outline-offset: 2px;
+}
+
+/* Easter Egg Accessible Chips & Non-Blocking Toast */
+.pori-egg-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.44rem;
+}
+
+.pori-egg-chip {
+  min-height: 30px;
+  padding: 0.24rem 0.72rem;
+  border-radius: 999px;
+  border: 1px solid rgba(226, 204, 240, 0.24);
+  background: rgba(28, 21, 40, 0.76);
+  color: #e8d8ec;
+  font-size: 0.74rem;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.pori-egg-chip--active,
+.pori-egg-chip:hover {
+  background: rgba(98, 32, 78, 0.92);
+  border-color: rgba(255, 148, 208, 0.8);
+  color: #fff6fc;
+}
+
+.pori-egg-toast {
+  position: fixed;
+  bottom: max(1.1rem, env(safe-area-inset-bottom));
+  right: max(1.1rem, env(safe-area-inset-right));
+  z-index: 9;
+  width: min(calc(100vw - 2rem), 22.5rem);
+  padding: 0.92rem 1.05rem;
+  border-radius: 1rem;
+  border: 1px solid rgba(255, 138, 200, 0.45);
+  background: rgba(14, 10, 24, 0.9);
+  color: #faf4fc;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.85);
+  pointer-events: auto;
+}
+
+.pori-egg-toast-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.32rem;
+}
+
+.pori-egg-toast-title {
+  font-size: 0.74rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #f49fd2;
+}
+
+.pori-egg-toast-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(234, 220, 251, 0.24);
+  background: transparent;
+  color: #f4ecfb;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pori-egg-toast-msg {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 0.96rem;
+  line-height: 1.45;
+  color: #f8effb;
+}
+
+/* Letter-Local Finale Overlay */
+.pori-finale-overlay {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 38rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1rem 0 0.75rem;
+  pointer-events: none;
+}
+
+.pori-finale-spacer {
+  flex: 1 1 auto;
+  min-height: clamp(200px, 42dvh, 360px);
+}
+
+.pori-finale-card {
+  width: 100%;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1.25rem 1.35rem;
+  border-radius: 1.35rem;
+  border: 1px solid rgba(255, 134, 198, 0.32);
+  background: rgba(11, 8, 20, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  pointer-events: auto;
+  box-shadow: 0 22px 54px -14px rgba(0, 0, 0, 0.85);
+}
+
+.pori-finale-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: clamp(1.75rem, 3.4vw, 2.65rem);
+  color: #fff6fc;
+  text-shadow: 0 2px 24px rgba(255, 114, 192, 0.35);
+}
+
+.pori-finale-sub {
+  margin: 0;
+  font-size: 0.96rem;
+  color: #d6c5e0;
+}
+
+.pori-incinerate-stage {
+  position: fixed;
+  inset: auto 0 11vh 0;
+  z-index: 6;
+  display: flex;
+  justify-content: center;
+  padding: 0 24px;
+  pointer-events: none;
+}
+
+.pori-incinerate-whisper {
+  margin: 0;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(1.05rem, 1.8vw, 1.38rem);
+  font-style: italic;
+  letter-spacing: 0.04em;
+  color: #ffe9d6;
+  text-shadow:
+    0 2px 22px rgba(255, 134, 68, 0.55),
+    0 0 8px rgba(10, 4, 14, 0.85);
+}
+
+@media (max-width: 767px) {
+  .pori-sheet-anchor {
+    padding-top: 3.1rem;
+  }
+
+  .pori-parchment-card {
+    padding: 0.92rem 0.92rem 0.8rem;
+  }
+
+  .pori-parchment-card::before {
+    inset: 0.38rem;
+  }
+
+  .pori-paragraph {
+    font-size: 0.99rem;
+    line-height: 1.6;
+  }
+
+  .pori-egg-toast {
+    left: 0;
+    right: 0;
+    margin: 0 auto;
+    bottom: 0.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pori-nav-btn,
+  .pori-primary-cta,
+  .pori-dark-pill,
+  .pori-rose-pill {
+    transition: none;
+  }
+
+  .pori-nav-btn:hover,
+  .pori-primary-cta:hover,
+  .pori-dark-pill:hover,
+  .pori-rose-pill:hover {
+    transform: none;
+  }
+}

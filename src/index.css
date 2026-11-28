@@ -1,0 +1,283 @@
+/* ==========================================================================
+   Our Little Universe — Galaxy Romance Design System
+   Day 1 visual tokens, local editorial typography, and nebula atmosphere
+   ========================================================================== */
+
+:root {
+  /* Core cosmic palette */
+  --color-cosmic-bg: #080715;
+  --color-deep-purple: #17102d;
+  --color-nebula-violet: #9b5de5;
+  --color-heart-pink: #ff78cf;
+  --color-lavender: #b895ff;
+  --color-starlight: #eadcfb;
+  --color-text-main: #f8efff;
+  --color-text-secondary: #c8bfd9;
+
+  /* Atmospheric surface & border tokens */
+  --surface-glass: rgba(23, 16, 45, 0.44);
+  --surface-glass-hover: rgba(36, 23, 68, 0.62);
+  --border-subtle: rgba(234, 220, 251, 0.14);
+  --border-luminous: rgba(255, 120, 207, 0.38);
+
+  /* Lighting & shadow tokens */
+  --shadow-cta:
+    0 12px 34px -10px rgba(155, 93, 229, 0.48),
+    0 0 28px -6px rgba(255, 120, 207, 0.28);
+  --shadow-cta-hover:
+    0 16px 42px -8px rgba(155, 93, 229, 0.62),
+    0 0 38px -2px rgba(255, 120, 207, 0.42);
+  --focus-ring: 0 0 0 3px rgba(184, 149, 255, 0.55);
+
+  /* Local editorial & UI font stacks (zero external font dependencies) */
+  --font-serif:
+    'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Palatino,
+    'URW Palladio L', Georgia, 'Times New Roman', serif;
+  --font-sans:
+    'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont,
+    'Helvetica Neue', Arial, sans-serif;
+
+  /* Spacing & rhythm */
+  --space-xs: 0.5rem;
+  --space-sm: 0.875rem;
+  --space-md: 1.5rem;
+  --space-lg: 2.5rem;
+  --space-xl: 4rem;
+
+  /* Radii */
+  --radius-pill: 999px;
+
+  color-scheme: dark;
+  font-family: var(--font-sans);
+  color: var(--color-text-main);
+  background-color: var(--color-cosmic-bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  width: 100%;
+  background-color: var(--color-cosmic-bg);
+  color: var(--color-text-main);
+  overflow-x: clip;
+}
+
+#root {
+  min-height: 100dvh;
+  width: 100%;
+  position: relative;
+  isolation: isolate;
+}
+
+button {
+  font-family: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-lavender);
+  outline-offset: 3px;
+}
+
+/* Layered deep-space backdrop with deep violet, muted magenta, and dark plum nebula washes */
+.cosmos-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-color: var(--color-cosmic-bg);
+  background-image:
+    radial-gradient(
+      68% 62% at 75% 48%,
+      rgba(36, 59, 117, 0.24) 0%,
+      rgba(73, 48, 111, 0.2) 36%,
+      rgba(16, 22, 50, 0.14) 62%,
+      rgba(5, 4, 13, 0) 84%
+    ),
+    radial-gradient(
+      52% 48% at 69% 53%,
+      rgba(135, 61, 131, 0.14) 0%,
+      rgba(73, 48, 111, 0.12) 40%,
+      rgba(5, 4, 13, 0) 76%
+    ),
+    radial-gradient(
+      58% 54% at 83% 36%,
+      rgba(36, 59, 117, 0.28) 0%,
+      rgba(16, 22, 50, 0.2) 46%,
+      rgba(5, 4, 13, 0) 80%
+    ),
+    radial-gradient(
+      64% 58% at 64% 74%,
+      rgba(73, 48, 111, 0.26) 0%,
+      rgba(9, 11, 32, 0.16) 48%,
+      rgba(5, 4, 13, 0) 80%
+    ),
+    linear-gradient(
+      115deg,
+      #05040d 0%,
+      #090b20 42%,
+      #101632 76%,
+      #17102d 100%
+    );
+}
+
+/* Deep abyssal space backing during Day 3 so irregular multi-layer WebGL nebula clouds read cleanly */
+.cosmos-backdrop--memories {
+  background-color: #03040a;
+  background-image:
+    radial-gradient(
+      76% 68% at 50% 46%,
+      rgba(16, 22, 54, 0.24) 0%,
+      rgba(9, 11, 28, 0.14) 48%,
+      rgba(3, 4, 10, 0) 82%
+    ),
+    linear-gradient(
+      165deg,
+      #020308 0%,
+      #040611 45%,
+      #070918 82%,
+      #03040a 100%
+    );
+}
+
+/* Subtle breathing plum-magenta aura positioned softly behind the 3D heart */
+.cosmos-heart-aura {
+  position: fixed;
+  z-index: 0;
+  pointer-events: none;
+  width: min(62vw, 700px);
+  height: min(62vw, 700px);
+  right: 2%;
+  top: 50%;
+  transform: translateY(-50%);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(198, 76, 162, 0.15) 0%,
+    rgba(128, 62, 194, 0.11) 30%,
+    rgba(62, 22, 78, 0.06) 56%,
+    rgba(8, 7, 21, 0) 80%
+  );
+  filter: blur(42px);
+  opacity: 0.8;
+  transition:
+    opacity 0.7s ease,
+    transform 0.7s ease;
+}
+
+.cosmos-heart-aura--entered {
+  opacity: 0.95;
+  transform: translateY(-50%) scale(1.08);
+}
+
+.cosmos-heart-aura--cake {
+  left: 50%;
+  right: auto;
+  top: 50%;
+  width: min(86vw, 960px);
+  height: min(86vw, 960px);
+  background: radial-gradient(
+    circle,
+    rgba(255, 114, 198, 0.24) 0%,
+    rgba(176, 94, 244, 0.16) 34%,
+    rgba(255, 194, 116, 0.09) 58%,
+    rgba(8, 7, 21, 0) 80%
+  );
+  transform: translate(-50%, -50%) scale(1.06);
+  opacity: 0.94;
+}
+
+.cosmos-heart-aura--wished {
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1.16);
+}
+
+@media (max-width: 899px) {
+  .cosmos-backdrop {
+    background-image:
+      radial-gradient(
+        82% 48% at 50% 31%,
+        rgba(96, 44, 168, 0.24) 0%,
+        rgba(56, 22, 82, 0.24) 36%,
+        rgba(23, 16, 45, 0.12) 62%,
+        rgba(8, 7, 21, 0) 84%
+      ),
+      radial-gradient(
+        64% 38% at 52% 33%,
+        rgba(166, 48, 126, 0.16) 0%,
+        rgba(112, 34, 108, 0.11) 40%,
+        rgba(8, 7, 21, 0) 76%
+      ),
+      radial-gradient(
+        76% 46% at 46% 24%,
+        rgba(64, 21, 78, 0.34) 0%,
+        rgba(36, 15, 56, 0.16) 48%,
+        rgba(8, 7, 21, 0) 82%
+      ),
+      linear-gradient(
+        180deg,
+        #080715 0%,
+        #0f0a21 36%,
+        #0b081a 72%,
+        #080715 100%
+      );
+  }
+
+  .cosmos-heart-aura {
+    width: min(88vw, 460px);
+    height: min(88vw, 460px);
+    left: 50%;
+    right: auto;
+    top: 30%;
+    transform: translate(-50%, -50%);
+  }
+
+  .cosmos-heart-aura--entered {
+    transform: translate(-50%, -50%) scale(1.08);
+  }
+
+  .cosmos-heart-aura--cake {
+    top: 48%;
+    transform: translate(-50%, -50%) scale(1.02);
+  }
+
+  .cosmos-heart-aura--wished {
+    top: 48%;
+    transform: translate(-50%, -50%) scale(1.12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cosmos-heart-aura {
+    transition: opacity 0.2s ease;
+  }
+
+  .cosmos-heart-aura--entered {
+    transform: translateY(-50%);
+  }
+
+  .cosmos-heart-aura--cake,
+  .cosmos-heart-aura--wished {
+    transform: translate(-50%, -50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) and (max-width: 899px) {
+  .cosmos-heart-aura--entered,
+  .cosmos-heart-aura--cake,
+  .cosmos-heart-aura--wished {
+    transform: translate(-50%, -50%);
+  }
+}
